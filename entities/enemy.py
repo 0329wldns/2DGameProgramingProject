@@ -338,14 +338,23 @@ class Enemy:
         pico2d.draw_rectangle(dest_x - 4, dest_y - 4, dest_x + 4, dest_y + 4, r=0, g=255, b=255, filled=True)
 
     def draw(self) -> None:
-        """적 본체, 시선 방향선, 체력바, 스택 및 처형 마커 렌더링"""
+        """적 본체, 접촉 그림자, 락온 브래킷, 스택 및 처형 마커 렌더링"""
         if self.is_dead:
-            # 사망한 적 시각화 (어두운 회색 X 표시 히트박스)
-            ix, iy, ir = int(self.x), int(self.y), int(self.radius)
-            pico2d.draw_rectangle(ix - ir, iy - ir, ix + ir, iy + ir, r=70, g=70, b=80)
-            pico2d.draw_line(ix - ir, iy - ir, ix + ir, iy + ir, r=70, g=70, b=80)
-            pico2d.draw_line(ix - ir, iy + ir, ix + ir, iy - ir, r=70, g=70, b=80)
+            death_img = image_manager.get_image('death_ink')
+            if death_img is not None:
+                death_img.draw(int(self.x), int(self.y - 8), death_img.w, death_img.h)
+            else:
+                ix, iy, ir = int(self.x), int(self.y), int(self.radius)
+                pico2d.draw_rectangle(ix - ir, iy - ir, ix + ir, iy + ir, r=70, g=70, b=80)
+                pico2d.draw_line(ix - ir, iy - ir, ix + ir, iy + ir, r=70, g=70, b=80)
+                pico2d.draw_line(ix - ir, iy + ir, ix + ir, iy - ir, r=70, g=70, b=80)
             return
+
+        # 0. 발밑 접촉 그림자 (Drop Shadow)
+        shadow_img = image_manager.get_image('shadow')
+        if shadow_img is not None:
+            shadow_w = 56 if getattr(self, 'enemy_type', '') == 'shielder' else 46
+            shadow_img.draw(int(self.x), int(self.y - 26), shadow_w, 18)
 
         # 1. 적 본체 렌더링 (수묵 스프라이트 우선, 미등록 아키타입/미로드 시 붉은 사각형 폴백)
         left = int(self.x - self.radius)
@@ -360,7 +369,7 @@ class Enemy:
         sprite_img = image_manager.get_image(sprite_key) if sprite_key else None
         if sprite_img is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
-            target_h = 68.0
+            target_h = 72.0
             scale = target_h / max(1, sprite_img.h)
             draw_w = max(1, int(round(sprite_img.w * scale)))
             draw_h = int(target_h)
@@ -368,34 +377,29 @@ class Enemy:
         else:
             pico2d.draw_rectangle(left, bottom, right, top, r=230, g=65, b=65)
 
-        # 2. 마우스 커서 호버 시 타겟 하이라이트 (PRD 5.2절)
+        # 2. 마우스 커서 호버 시 타겟 하이라이트 (깔끔한 코너 브래킷 [ ] + 관통 Ray Line)
         if self.is_hovered:
-            is_bt = (self.target is not None and getattr(self.target, 'state', None) == 3) # 3 == STATE_BULLET_TIME
+            is_bt = (self.target is not None and getattr(self.target, 'state', None) == 3)
             if self.is_dash_target:
-                # 돌진 가능 타겟: 청록색(일반) or 골드(불릿타임) 발광 이중 테두리 + 코너 브래킷 [ ] + 관통 Ray Line
                 br, bg, bb = (255, 220, 50) if is_bt else (0, 255, 255)
-                pico2d.draw_rectangle(left - 2, bottom - 2, right + 2, top + 2, r=br, g=bg, b=bb)
-                self._draw_targeting_brackets(self.x, self.y, offset=int(self.radius + 7.0), blen=8, r=br, g=bg, b=bb)
-                pico2d.draw_rectangle(left - 7, bottom - 7, right + 7, top + 7, r=br, g=bg, b=bb)
+                self._draw_targeting_brackets(self.x, self.y, offset=int(self.radius + 14.0), blen=9, r=br, g=bg, b=bb)
                 self._draw_dash_aim_preview()
             else:
-                # 돌진 불가능(수리검 미부착): 은은한 백색/회색 타겟 브래킷 (조준 호버 인지 피드백)
-                self._draw_targeting_brackets(self.x, self.y, offset=int(self.radius + 5.0), blen=6, r=200, g=200, b=200)
-                pico2d.draw_rectangle(left - 5, bottom - 5, right + 5, top + 5, r=160, g=160, b=160)
+                self._draw_targeting_brackets(self.x, self.y, offset=int(self.radius + 10.0), blen=7, r=190, g=190, b=190)
 
         # 3. 피격 섬광/베기 이펙트 (Hit Flash)
         if self.hit_flash_timer > 0.0:
-            flash_r = int(self.radius + 6.0)
+            flash_r = int(self.radius + 8.0)
             pico2d.draw_line(int(self.x - flash_r), int(self.y - flash_r), int(self.x + flash_r), int(self.y + flash_r), r=0, g=255, b=255)
-            pico2d.draw_line(int(self.x - flash_r), int(self.y + flash_r), int(self.x + flash_r), int(self.y - flash_r), r=0, g=255, b=255)
 
-        # 4. 시선 방향 벡터(F) 표시선 (정면 황색 시각화)
-        look_x = int(self.x + self.dir_x * (self.radius + 14.0))
-        look_y = int(self.y + self.dir_y * (self.radius + 14.0))
-        pico2d.draw_line(int(self.x), int(self.y), look_x, look_y, r=255, g=190, b=60)
+        # 4. 시선 방향 벡터(F) 표시선 (스프라이트 없는 폴백/방패병에게만 유지)
+        if sprite_img is None:
+            look_x = int(self.x + self.dir_x * (self.radius + 14.0))
+            look_y = int(self.y + self.dir_y * (self.radius + 14.0))
+            pico2d.draw_line(int(self.x), int(self.y), look_x, look_y, r=255, g=190, b=60)
 
-        # 5. 표식 스택 표시 (누적된 stack_count 개수에 맞춘 동적 중앙 정렬)
-        base_y = self.y + self.radius + 10.0
+        # 5. 표식 스택 표시 (스프라이트 상단에 겹치지 않게 오프셋 조정)
+        base_y = self.y + (38.0 if sprite_img is not None else self.radius + 10.0)
         if self.stack_count > 0:
             stack_spacing = 9.0
             stack_span = (self.stack_count - 1) * stack_spacing
@@ -827,12 +831,13 @@ class Sniper(Enemy):
         ix = int(self.x)
         iy = int(self.y)
 
-        # 1. 롱 배럴 스나이퍼 총신(Rifle Barrel) 시각화
+        # 1. 롱 배럴 총신(도형 폴백 시에만 표시) 및 조준선 시작점 산출
         barrel_len = self.radius + 14.0
         bx = int(self.x + self.dir_x * barrel_len)
         by = int(self.y + self.dir_y * barrel_len)
-        pico2d.draw_line(ix, iy, bx, by, r=220, g=50, b=50)
-        pico2d.draw_line(ix, iy + 1, bx, by + 1, r=255, g=80, b=80)
+        if image_manager.get_image('enemy_sniper') is None:
+            pico2d.draw_line(ix, iy, bx, by, r=220, g=50, b=50)
+            pico2d.draw_line(ix, iy + 1, bx, by + 1, r=255, g=80, b=80)
 
         # 2. 붉은색 조준 레이저(Laser Telegraph) 렌더링
         laser_len = 1800.0
@@ -1110,15 +1115,16 @@ class Chaser(Enemy):
             cr, cg, cb = 255, 230, 40
             pico2d.draw_rectangle(c1_x - 3, c1_y - 3, c1_x + 3, c1_y + 3, r=cr, g=cg, b=cb, filled=True)
             pico2d.draw_rectangle(c2_x - 3, c2_y - 3, c2_x + 3, c2_y + 3, r=cr, g=cg, b=cb, filled=True)
+            pico2d.draw_line(ix, iy, c1_x, c1_y, r=cr, g=cg, b=cb)
+            pico2d.draw_line(ix, iy, c2_x, c2_y, r=cr, g=cg, b=cb)
         elif self.chaser_state == self.STATE_STRIKE:
             # 타격 순간: 진홍색 참격 궤적
             cr, cg, cb = 255, 50, 50
             pico2d.draw_line(c1_x, c1_y, c2_x, c2_y, r=255, g=100, b=100)
             pico2d.draw_line(c1_x, c1_y, int(self.x + self.dir_x * (claw_len + 10.0)), int(self.y + self.dir_y * (claw_len + 10.0)), r=255, g=50, b=50)
             pico2d.draw_line(c2_x, c2_y, int(self.x + self.dir_x * (claw_len + 10.0)), int(self.y + self.dir_y * (claw_len + 10.0)), r=255, g=50, b=50)
-        else:
+        elif image_manager.get_image('enemy_chaser') is None:
+            # 폴백(도형 모드)에서만 정적 주황 발톱 라인 표시
             cr, cg, cb = 240, 120, 30
-
-        # 기본 발톱 라인
-        pico2d.draw_line(ix, iy, c1_x, c1_y, r=cr, g=cg, b=cb)
-        pico2d.draw_line(ix, iy, c2_x, c2_y, r=cr, g=cg, b=cb)
+            pico2d.draw_line(ix, iy, c1_x, c1_y, r=cr, g=cg, b=cb)
+            pico2d.draw_line(ix, iy, c2_x, c2_y, r=cr, g=cg, b=cb)

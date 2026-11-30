@@ -7,6 +7,7 @@ AABB 충돌 판정 및 수리검 반사 물리, 플레이어 이동 차단(밀�
 import math
 from typing import Any
 import pico2d
+import image_manager
 from entities.shuriken import STATE_FLYING, STATE_RETURNING
 
 
@@ -138,7 +139,15 @@ class Obstacle:
         return True
 
     def draw(self) -> None:
-        """기둥 렌더링 (아레나 내 사각 기둥)"""
+        """기둥 렌더링 (3/4 입체 석조 기둥 + 바닥 접지 그림자, 미로드 시 사각형 폴백)"""
+        pillar_img = image_manager.get_image('obstacle_pillar')
+        if pillar_img is not None:
+            shadow_img = image_manager.get_image('shadow')
+            if shadow_img is not None:
+                shadow_img.draw(int(self.x), int(self.bottom - 4), int(self.width + 24), 24)
+            pillar_img.draw(int(self.x), int(self.y), int(self.width), int(self.height))
+            return
+
         l = int(self.left)
         b = int(self.bottom)
         r = int(self.right)

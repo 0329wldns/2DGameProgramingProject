@@ -589,7 +589,7 @@ class Player:
             pico2d.draw_line(tail_x, tail_y + 1, int(self.x), int(self.y) + 1, r=0, g=255, b=255)
             pico2d.draw_line(tail_x, tail_y - 1, int(self.x), int(self.y) - 1, r=0, g=255, b=255)
 
-        # 3. 본체 렌더링 (영혼 자객 스프라이트 + 피격 섬광/구르기 스케일, 미로드 시 도형 폴백)
+        # 3. 발밑 접촉 그림자 + 본체 렌더링 (영혼 자객 스프라이트 + 피격 섬광)
         rx = self.radius * 0.7 if self.state == STATE_ROLL else self.radius
         ry = self.radius * 0.7 if self.state == STATE_ROLL else self.radius
 
@@ -597,6 +597,11 @@ class Player:
         bottom = int(self.y - ry)
         right = int(self.x + rx)
         top = int(self.y + ry)
+
+        shadow_img = image_manager.get_image('shadow')
+        if shadow_img is not None:
+            shadow_w = 38 if self.state == STATE_ROLL else 48
+            shadow_img.draw(int(self.x), int(self.y - 28), shadow_w, 18)
 
         sheet = image_manager.get_image('player_sheet')
         if sheet is not None:
@@ -620,7 +625,7 @@ class Player:
                 row_bottom = 192    # 1행: 대기(Idle)
 
             flip = 'h' if face_dx < 0.0 else ''
-            draw_size = 64   # 64x64 도트 원본 1:1 정배율 (세피리아풍 컴팩트 비율)
+            draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
             sheet.clip_composite_draw(frame * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             if self.damage_flash_timer > 0.0:
                 pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
@@ -647,7 +652,7 @@ class Player:
         hp_bar_w = 36.0
         hp_bar_h = 4.0
         hp_bar_left = int(self.x - hp_bar_w / 2.0)
-        hp_bar_bottom = int(self.y - self.radius - 18.0)
+        hp_bar_bottom = int(self.y - 42.0)
         pico2d.draw_rectangle(hp_bar_left, hp_bar_bottom, int(hp_bar_left + hp_bar_w), int(hp_bar_bottom + hp_bar_h), r=70, g=20, b=20)
         hp_ratio = max(0.0, min(1.0, self.hp / self.max_hp))
         if hp_ratio > 0.0:
@@ -657,7 +662,7 @@ class Player:
         spacing = 11.0
         total_span = (self.max_ammo - 1) * spacing if self.max_ammo > 1 else 0.0
         start_x = self.x - total_span / 2.0
-        ammo_y = self.y + self.radius + 18.0
+        ammo_y = self.y + 40.0
         for i in range(self.max_ammo):
             bx = start_x + i * spacing
             if i < self.current_ammo:
