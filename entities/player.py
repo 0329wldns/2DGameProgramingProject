@@ -18,6 +18,7 @@ import game_world
 import game_framework
 import config
 import sound_manager
+import image_manager
 from entities.shuriken import Shuriken
 
 # 플레이어 상태 머신(FSM) 상수
@@ -580,7 +581,7 @@ class Player:
             pico2d.draw_line(tail_x, tail_y + 1, int(self.x), int(self.y) + 1, r=0, g=255, b=255)
             pico2d.draw_line(tail_x, tail_y - 1, int(self.x), int(self.y) - 1, r=0, g=255, b=255)
 
-        # 3. 본체 렌더링 (피격 섬광 및 구르기 축소 피드백)
+        # 3. 본체 렌더링 (영혼 자객 스프라이트 + 피격 섬광/구르기 스케일, 미로드 시 도형 폴백)
         rx = self.radius * 0.7 if self.state == STATE_ROLL else self.radius
         ry = self.radius * 0.7 if self.state == STATE_ROLL else self.radius
 
@@ -589,11 +590,25 @@ class Player:
         right = int(self.x + rx)
         top = int(self.y + ry)
 
-        if self.damage_flash_timer > 0.0:
-            pico2d.draw_rectangle(left - 2, bottom - 2, right + 2, top + 2, r=255, g=60, b=60, filled=True)
-            pico2d.draw_rectangle(left, bottom, right, top, r=255, g=255, b=255)
+        img = image_manager.get_image('player')
+        if img is not None:
+            if self.state == STATE_DASH:
+                face_dx = self.dash_dir_x
+            elif self.state == STATE_ROLL:
+                face_dx = self.roll_dir_x
+            else:
+                face_dx = self.mouse_x - self.x
+            flip = 'h' if face_dx < 0.0 else ''
+            scale = 0.85 if self.state == STATE_ROLL else 1.0
+            img.composite_draw(0.0, flip, int(self.x), int(self.y), int(img.w * scale), int(img.h * scale))
+            if self.damage_flash_timer > 0.0:
+                pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
         else:
-            pico2d.draw_rectangle(left, bottom, right, top, r=0, g=255, b=255)
+            if self.damage_flash_timer > 0.0:
+                pico2d.draw_rectangle(left - 2, bottom - 2, right + 2, top + 2, r=255, g=60, b=60, filled=True)
+                pico2d.draw_rectangle(left, bottom, right, top, r=255, g=255, b=255)
+            else:
+                pico2d.draw_rectangle(left, bottom, right, top, r=0, g=255, b=255)
 
         # 4. 플레이어 체력바 (본체 하단 표시)
         hp_bar_w = 36.0

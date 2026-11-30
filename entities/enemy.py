@@ -12,6 +12,7 @@ import game_world
 import game_framework
 import config
 import sound_manager
+import image_manager
 from entities.shuriken import STATE_FLYING, STATE_RETURNING, STATE_EMBEDDED
 
 
@@ -346,12 +347,22 @@ class Enemy:
             pico2d.draw_line(ix - ir, iy + ir, ix + ir, iy - ir, r=70, g=70, b=80)
             return
 
-        # 1. 적 본체 히트박스 (붉은색 네온)
+        # 1. 적 본체 렌더링 (수묵 스프라이트 우선, 미등록 아키타입/미로드 시 붉은 사각형 폴백)
         left = int(self.x - self.radius)
         bottom = int(self.y - self.radius)
         right = int(self.x + self.radius)
         top = int(self.y + self.radius)
-        pico2d.draw_rectangle(left, bottom, right, top, r=230, g=65, b=65)
+
+        sprite_key = {
+            'chaser': 'enemy_chaser',
+            'sniper': 'enemy_sniper',
+        }.get(getattr(self, 'enemy_type', ''))
+        sprite_img = image_manager.get_image(sprite_key) if sprite_key else None
+        if sprite_img is not None:
+            flip = 'h' if self.dir_x < 0.0 else ''
+            sprite_img.composite_draw(0.0, flip, int(self.x), int(self.y), sprite_img.w, sprite_img.h)
+        else:
+            pico2d.draw_rectangle(left, bottom, right, top, r=230, g=65, b=65)
 
         # 2. 마우스 커서 호버 시 타겟 하이라이트 (PRD 5.2절)
         if self.is_hovered:

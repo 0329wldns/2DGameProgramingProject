@@ -10,6 +10,7 @@ from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1, SDLK_F2
 import game_framework
 import game_world
 import sound_manager
+import image_manager
 from entities.player import Player, STATE_BULLET_TIME, STATE_DASH
 from entities.obstacle import Obstacle
 from entities.shuriken import Shuriken
@@ -34,6 +35,7 @@ def init() -> None:
     enemies.clear()
     game_framework.set_time_scale(1.0)
     sound_manager.init()
+    image_manager.init()
 
     # 시스템 기본 커서를 숨기고 인게임 크로스헤어로 대체
     pico2d.hide_cursor()
@@ -304,6 +306,11 @@ def _draw_bullet_time_hud(p: Player) -> None:
 def draw() -> None:
     """씬 렌더링"""
     pico2d.clear_canvas()
+
+    # 0. 먹색 석조 안뜰 배경 렌더링
+    bg = image_manager.get_image('bg_floor')
+    if bg is not None:
+        bg.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
 
     # 1. 수리검 투척 및 반사 예상 궤적 가이드 렌더링 (F2 키로 토글 가능)
     if show_trajectory and trajectory_guide and player:

@@ -10,6 +10,7 @@ import pico2d
 import game_world
 import config
 import sound_manager
+import image_manager
 
 # 수리검 상태 상수
 STATE_FLYING: int = 0
@@ -101,7 +102,17 @@ class Shuriken:
             pass  # 적에게 귀속된 상태 (추후 적 update에서 관리)
 
     def draw(self) -> None:
-        """수리검 시각화 (형광 청록/Cyan 다이아몬드 히트박스)"""
+        """수리검 시각화 (영혼 쿠나이 스프라이트 회전 렌더링, 미로드 시 청록 다이아몬드 폴백)"""
+        img = image_manager.get_image('kunai')
+        if img is not None:
+            if self.state == STATE_FLYING:
+                self._draw_angle = math.atan2(self.dir_y, self.dir_x)
+            elif self.state == STATE_RETURNING and self.owner is not None:
+                self._draw_angle = math.atan2(self.owner.y - self.y, self.owner.x - self.x)
+            angle = getattr(self, '_draw_angle', math.atan2(self.dir_y, self.dir_x))
+            img.composite_draw(angle, '', int(self.x), int(self.y), img.w, img.h)
+            return
+
         left = int(self.x - self.radius)
         bottom = int(self.y - self.radius)
         right = int(self.x + self.radius)
