@@ -93,7 +93,7 @@ class Player:
         # 스프라이트 시트 애니메이션 상태
         self.anim_time: float = 0.0
         self.is_moving: bool = False
-        self.throw_anim_duration: float = 0.18
+        self.throw_anim_duration: float = 0.24
         self.throw_anim_timer: float = 0.0
 
     def shoot_shuriken(self) -> None:
@@ -609,34 +609,42 @@ class Player:
             shadow_img.draw(int(self.x), int(self.y - 28), shadow_w, 18)
 
         sheet = image_manager.get_image('player_sheet')
+        throw_sheet = image_manager.get_image('player_throw_sheet')
         if sheet is not None:
+            draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
             if self.state == STATE_DASH:
                 face_dx = self.dash_dir_x
                 prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
                 frame = min(3, int(prog * 4.0))
-                row_bottom = 64     # 4행: 발도 일섬
+                flip = 'h' if face_dx < 0.0 else ''
+                sheet.clip_composite_draw(frame * 64, 0, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             elif self.state == STATE_ROLL:
                 face_dx = self.roll_dir_x
                 prog = 1.0 - max(0.0, min(1.0, self.roll_timer / max(1e-5, self.roll_duration)))
                 frame = min(3, int(prog * 4.0))
-                row_bottom = 128    # 3행: 구르기
-            elif self.throw_anim_timer > 0.0:
+                flip = 'h' if face_dx < 0.0 else ''
+                sheet.clip_composite_draw(frame * 64, 64, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+            elif self.throw_anim_timer > 0.0 and throw_sheet is not None:
+                # 1~12프레임(3행x4열, 256x192) 고속 투척 풀 모션 재생
                 face_dx = self.mouse_x - self.x
                 prog = 1.0 - max(0.0, min(1.0, self.throw_anim_timer / max(1e-5, self.throw_anim_duration)))
-                frame = min(3, int(prog * 4.0))
-                row_bottom = 0      # 5행: 쿠나이 투척
+                frame_idx = min(11, int(prog * 12.0))
+                col = frame_idx % 4
+                row_from_top = frame_idx // 4
+                row_bottom = (2 - row_from_top) * 64
+                flip = 'h' if face_dx < 0.0 else ''
+                throw_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             elif self.state == STATE_NORMAL and self.is_moving:
                 face_dx = self.mouse_x - self.x
                 frame = int(self.anim_time * 10.0) % 4
-                row_bottom = 192    # 2행: 달리기
+                flip = 'h' if face_dx < 0.0 else ''
+                sheet.clip_composite_draw(frame * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             else:
                 face_dx = self.mouse_x - self.x
                 frame = int(self.anim_time * 6.0) % 4
-                row_bottom = 256    # 1행: 대기(Idle)
+                flip = 'h' if face_dx < 0.0 else ''
+                sheet.clip_composite_draw(frame * 64, 192, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
 
-            flip = 'h' if face_dx < 0.0 else ''
-            draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
-            sheet.clip_composite_draw(frame * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             if self.damage_flash_timer > 0.0:
                 pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
         elif (img := image_manager.get_image('player')) is not None:
