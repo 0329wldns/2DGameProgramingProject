@@ -110,7 +110,11 @@ class Shuriken:
             elif self.state == STATE_RETURNING and self.owner is not None:
                 self._draw_angle = math.atan2(self.owner.y - self.y, self.owner.x - self.x)
             angle = getattr(self, '_draw_angle', math.atan2(self.dir_y, self.dir_x))
-            img.composite_draw(angle, '', int(self.x), int(self.y), img.w, img.h)
+            target_w = 30.0
+            scale = target_w / max(1, img.w)
+            draw_w = int(target_w)
+            draw_h = max(1, int(round(img.h * scale)))
+            img.composite_draw(angle, '', int(self.x), int(self.y), draw_w, draw_h)
             return
 
         left = int(self.x - self.radius)

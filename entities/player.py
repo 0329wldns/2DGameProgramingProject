@@ -620,7 +620,7 @@ class Player:
                 row_bottom = 192    # 1행: 대기(Idle)
 
             flip = 'h' if face_dx < 0.0 else ''
-            draw_size = 128  # 64x64 도트의 2배 정수 스케일링 (선명한 도트 유지)
+            draw_size = 64   # 64x64 도트 원본 1:1 정배율 (세피리아풍 컴팩트 비율)
             sheet.clip_composite_draw(frame * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             if self.damage_flash_timer > 0.0:
                 pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
@@ -647,7 +647,7 @@ class Player:
         hp_bar_w = 36.0
         hp_bar_h = 4.0
         hp_bar_left = int(self.x - hp_bar_w / 2.0)
-        hp_bar_bottom = int(self.y - self.radius - 8.0)
+        hp_bar_bottom = int(self.y - self.radius - 18.0)
         pico2d.draw_rectangle(hp_bar_left, hp_bar_bottom, int(hp_bar_left + hp_bar_w), int(hp_bar_bottom + hp_bar_h), r=70, g=20, b=20)
         hp_ratio = max(0.0, min(1.0, self.hp / self.max_hp))
         if hp_ratio > 0.0:
@@ -657,7 +657,7 @@ class Player:
         spacing = 11.0
         total_span = (self.max_ammo - 1) * spacing if self.max_ammo > 1 else 0.0
         start_x = self.x - total_span / 2.0
-        ammo_y = self.y + self.radius + 10.0
+        ammo_y = self.y + self.radius + 18.0
         for i in range(self.max_ammo):
             bx = start_x + i * spacing
             if i < self.current_ammo:

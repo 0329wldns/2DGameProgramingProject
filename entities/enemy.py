@@ -360,7 +360,11 @@ class Enemy:
         sprite_img = image_manager.get_image(sprite_key) if sprite_key else None
         if sprite_img is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
-            sprite_img.composite_draw(0.0, flip, int(self.x), int(self.y), sprite_img.w, sprite_img.h)
+            target_h = 68.0
+            scale = target_h / max(1, sprite_img.h)
+            draw_w = max(1, int(round(sprite_img.w * scale)))
+            draw_h = int(target_h)
+            sprite_img.composite_draw(0.0, flip, int(self.x), int(self.y), draw_w, draw_h)
         else:
             pico2d.draw_rectangle(left, bottom, right, top, r=230, g=65, b=65)
 
