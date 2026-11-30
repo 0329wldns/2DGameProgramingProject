@@ -59,7 +59,6 @@ class Shuriken:
             hit_wall = True
 
         if hit_wall:
-            sound_manager.play_sfx('sfx_ricochet')
             self.bounce_count += 1
             if self.bounce_count >= self.max_bounce:
                 self.state = STATE_RETURNING

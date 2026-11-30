@@ -7,7 +7,6 @@ AABB 충돌 판정 및 수리검 반사 물리, 플레이어 이동 차단(밀�
 import math
 from typing import Any
 import pico2d
-import sound_manager
 from entities.shuriken import STATE_FLYING, STATE_RETURNING
 
 
@@ -133,7 +132,6 @@ class Obstacle:
         shuriken.dir_y -= 2 * dot * ny
 
         shuriken.bounce_count += 1
-        sound_manager.play_sfx('sfx_ricochet')
         if shuriken.bounce_count >= shuriken.max_bounce:
             shuriken.state = STATE_RETURNING
 
