@@ -101,21 +101,10 @@ class Enemy:
     @property
     def is_executable_by_dash(self) -> bool:
         """
-        수리검 표식이 박혀 있고, 해당 스택으로 인한 돌진 피해량으로 일격 처치 가능한 상태인지 확인.
-        1. 사망했거나 체력이 0 이하인 경우 False
-        2. 배후 타격으로 처형 활성화(is_executable == True)된 경우 True
-        3. 반드시 수리검 표식이 박혀 있어야 함 (len(embedded_shurikens) > 0)
-        4. 적의 잔여 체력이 (박힌 수리검 수 * 스택당 돌진 피해량) 이하인 경우 True
+        수리검 표식이 박혀 있거나 배후 처형 가능 상태(is_dash_target)인지 확인.
+        데미지 기반 시스템을 폐기하고, 표식이 있는 모든 적은 돌진 시 무조건 일격 즉사합니다.
         """
-        if self.is_dead or self.hp <= 0.0:
-            return False
-        if self.is_executable:
-            return True
-        shuriken_count = len(self.embedded_shurikens)
-        if shuriken_count <= 0:
-            return False
-        dash_damage = shuriken_count * config.PLAYER_DASH_STACK_DAMAGE
-        return self.hp <= dash_damage
+        return self.is_dash_target
 
     @property
     def is_dash_target(self) -> bool:
@@ -227,14 +216,8 @@ class Enemy:
         else:
             self.stack_count += 1
 
-        self.hp = max(0.0, self.hp - self.shuriken_hit_damage)
         self.hit_flash_timer = 0.12
         self.attach_shuriken(shuriken)
-
-        # 적이 이번 피격으로 사망한 경우 박힌 모든 수리검을 즉시 복귀 상태로 전환하여 회수
-        if self.hp <= 0.0:
-            self.is_dead = True
-            self.release_embedded_shurikens()
 
         return True
 
@@ -394,29 +377,19 @@ class Enemy:
         look_y = int(self.y + self.dir_y * (self.radius + 14.0))
         pico2d.draw_line(int(self.x), int(self.y), look_x, look_y, r=255, g=190, b=60)
 
-        # 5. 상단 체력바 표시 (배경 및 잔여 체력)
-        bar_w = 40.0
-        bar_h = 5.0
-        bar_left = int(self.x - bar_w / 2.0)
-        bar_bottom = int(self.y + self.radius + 8.0)
-        pico2d.draw_rectangle(bar_left, bar_bottom, int(bar_left + bar_w), int(bar_bottom + bar_h), r=100, g=30, b=30)
-        hp_ratio = max(0.0, min(1.0, self.hp / self.max_hp))
-        fill_right = int(bar_left + bar_w * hp_ratio)
-        pico2d.draw_rectangle(bar_left, bar_bottom, fill_right, int(bar_bottom + bar_h), r=255, g=50, b=50, filled=True)
-
-        # 6. 일반 스택 표시 (누적된 stack_count 개수에 맞춘 동적 중앙 정렬)
+        # 5. 표식 스택 표시 (누적된 stack_count 개수에 맞춘 동적 중앙 정렬)
+        base_y = self.y + self.radius + 10.0
         if self.stack_count > 0:
-            stack_y = bar_bottom + bar_h + 6.0
             stack_spacing = 9.0
             stack_span = (self.stack_count - 1) * stack_spacing
             stack_start_x = self.x - stack_span / 2.0
             for i in range(self.stack_count):
                 sx = int(stack_start_x + i * stack_spacing)
-                pico2d.draw_rectangle(sx - 2, int(stack_y - 2), sx + 2, int(stack_y + 2), r=255, g=220, b=50, filled=True)
+                pico2d.draw_rectangle(sx - 2, int(base_y - 2), sx + 2, int(base_y + 2), r=255, g=220, b=50, filled=True)
 
-        # 7. 처형 가능 상태 마커 렌더링 (PRD 5.2절 명세: 배후 처형 확정 또는 돌진 처치 체력 도달 시)
+        # 6. 처형 가능 상태 마커 렌더링 (수리검 표식 부착 시 즉시 점등)
         if self.is_executable_by_dash:
-            marker_y = bar_bottom + bar_h + (24.0 if self.stack_count > 0 else 18.0)
+            marker_y = base_y + (20.0 if self.stack_count > 0 else 12.0)
             self._draw_execution_marker(self.x, marker_y)
 
 

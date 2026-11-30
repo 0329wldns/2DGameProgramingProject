@@ -224,17 +224,14 @@ class Player:
         self.y = target.y
 
         # 박힌 수리검 일괄 회수
-        retrieved = target.retrieve_all_shurikens()
+        target.retrieve_all_shurikens()
 
-        # 타겟 데미지 계산
-        if getattr(target, 'is_executable', False):
-            damage = target.max_hp
-        else:
-            damage = retrieved * config.PLAYER_DASH_STACK_DAMAGE
-
-        target.hp = max(0.0, target.hp - damage)
-        self.dash_base_damage = damage
+        # 돌진 대상 반드시 일격 즉사 처형 (데미지 기반 시스템 폐기)
+        target.hp = 0.0
+        target.is_dead = True
+        self.dash_base_damage = target.max_hp
         self.dash_hit_enemies = {id(target)}
+        self.dash_killed_any = True
 
         # 타격감 연출: Hit-Stop 0.08초, Screen Shake, 잔상 및 타겟 섬광 (PRD 5.2절)
         game_framework.start_hit_stop(config.HIT_STOP_DURATION)
@@ -242,12 +239,6 @@ class Player:
         if hasattr(target, 'hit_flash_timer'):
             target.hit_flash_timer = 0.16
         self.afterimages.append([self.x, self.y, config.AFTERIMAGE_LIFETIME, config.AFTERIMAGE_LIFETIME, self.dash_dir_x, self.dash_dir_y])
-
-        # 처치 판정 및 플래그 초기화
-        self.dash_killed_any = False
-        if target.hp <= 0.0:
-            target.is_dead = True
-            self.dash_killed_any = True
 
         # FSM 상태 전이
         self.state = STATE_DASH
@@ -277,7 +268,6 @@ class Player:
         seg_dy = self.y - prev_y
         seg_len_sq = seg_dx * seg_dx + seg_dy * seg_dy
 
-        penetrate_damage = self.dash_base_damage * config.PLAYER_DASH_PENETRATE_RATIO
         for enemy in game_world.world[game_world.LAYER_ENEMY]:
             enemy_id = id(enemy)
             if (
@@ -299,18 +289,27 @@ class Player:
                 dist = math.hypot(enemy.x - self.x, enemy.y - self.y)
 
             if dist <= hit_dist:
-                enemy.hp = max(0.0, enemy.hp - penetrate_damage)
+                self.dash_hit_enemies.add(enemy_id)
+
+                # 방패병 정면 방어 판정 (배후/측면 관통이면 즉사, 정면이면 방패 방어)
+                if getattr(enemy, 'enemy_type', '') == 'shielder':
+                    dot = enemy.dir_x * self.dash_dir_x + enemy.dir_y * self.dash_dir_y
+                    if dot <= 0.0:
+                        enemy.shield_flash_timer = 0.2
+                        game_framework.start_hit_stop(0.05)
+                        game_framework.start_screen_shake(6.0, 0.08)
+                        continue
+
+                # 관통 궤적 적중 시 무조건 일격 즉사 처형!
+                enemy.hp = 0.0
+                enemy.is_dead = True
+                self.dash_killed_any = True
                 if hasattr(enemy, 'hit_flash_timer'):
                     enemy.hit_flash_timer = 0.14
-                self.dash_hit_enemies.add(enemy_id)
-                # 관통 타격 시 경쾌한 히트스탑 및 카메라 진동
+                if hasattr(enemy, 'release_embedded_shurikens'):
+                    enemy.release_embedded_shurikens()
                 game_framework.start_hit_stop(0.05)
                 game_framework.start_screen_shake(10.0, 0.12)
-                if enemy.hp <= 0.0:
-                    enemy.is_dead = True
-                    self.dash_killed_any = True
-                    if hasattr(enemy, 'release_embedded_shurikens'):
-                        enemy.release_embedded_shurikens()
 
         if self.dash_timer <= 0.0:
             if getattr(self, 'in_bullet_time_dash', False):
