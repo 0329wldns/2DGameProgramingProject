@@ -610,6 +610,7 @@ class Player:
 
         sheet = image_manager.get_image('player_sheet')
         throw_sheet = image_manager.get_image('player_throw_sheet')
+        run_sheet = image_manager.get_image('player_run_sheet')
         if sheet is not None:
             draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
             if self.state == STATE_DASH:
@@ -636,9 +637,17 @@ class Player:
                 throw_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             elif self.state == STATE_NORMAL and self.is_moving:
                 face_dx = self.mouse_x - self.x
-                frame = int(self.anim_time * 10.0) % 4
                 flip = 'h' if face_dx < 0.0 else ''
-                sheet.clip_composite_draw(frame * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                if run_sheet is not None:
+                    # 8프레임(2행x4열, 256x128) 부드러운 달리기 루프
+                    frame_idx = int(self.anim_time * 12.0) % 8
+                    col = frame_idx % 4
+                    row_from_top = frame_idx // 4
+                    row_bottom = (1 - row_from_top) * 64
+                    run_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                else:
+                    frame = int(self.anim_time * 10.0) % 4
+                    sheet.clip_composite_draw(frame * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             else:
                 face_dx = self.mouse_x - self.x
                 frame = int(self.anim_time * 6.0) % 4
