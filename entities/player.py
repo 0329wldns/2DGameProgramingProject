@@ -90,6 +90,10 @@ class Player:
         self.mouse_x: float = x
         self.mouse_y: float = y
 
+        # 스프라이트 시트 애니메이션 상태
+        self.anim_time: float = 0.0
+        self.is_moving: bool = False
+
     def shoot_shuriken(self) -> None:
         """
         혼령 수리검 발사 로직
@@ -503,11 +507,14 @@ class Player:
 
         direction_length = math.hypot(dx, dy)
         if direction_length > 0.0:
+            self.is_moving = True
             dx /= direction_length
             dy /= direction_length
             self.last_move_dir = (dx, dy)
             self.x += dx * self.move_speed * dt
             self.y += dy * self.move_speed * dt
+        else:
+            self.is_moving = False
 
         self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
         self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
@@ -534,9 +541,10 @@ class Player:
             img[2] -= unscaled_dt
         self.afterimages = [img for img in self.afterimages if img[2] > 0.0]
 
-        # 쿨다운 타이머 갱신 (scaled_dt 기준)
+        # 쿨다운 및 애니메이션 타이머 갱신 (scaled_dt 기준)
         if self.roll_cooldown_timer > 0.0:
             self.roll_cooldown_timer = max(0.0, self.roll_cooldown_timer - scaled_dt)
+        self.anim_time += scaled_dt
 
         # FSM 상태별 이동 처리
         if self.state == STATE_DASH:
@@ -590,8 +598,33 @@ class Player:
         right = int(self.x + rx)
         top = int(self.y + ry)
 
-        img = image_manager.get_image('player')
-        if img is not None:
+        sheet = image_manager.get_image('player_sheet')
+        if sheet is not None:
+            if self.state == STATE_DASH:
+                face_dx = self.dash_dir_x
+                prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+                frame = min(3, int(prog * 4.0))
+                row_bottom = 0      # 4행: 발도 일섬
+            elif self.state == STATE_ROLL:
+                face_dx = self.roll_dir_x
+                prog = 1.0 - max(0.0, min(1.0, self.roll_timer / max(1e-5, self.roll_duration)))
+                frame = min(3, int(prog * 4.0))
+                row_bottom = 64     # 3행: 구르기
+            elif self.state == STATE_NORMAL and self.is_moving:
+                face_dx = self.mouse_x - self.x
+                frame = int(self.anim_time * 10.0) % 4
+                row_bottom = 128    # 2행: 달리기
+            else:
+                face_dx = self.mouse_x - self.x
+                frame = int(self.anim_time * 6.0) % 4
+                row_bottom = 192    # 1행: 대기(Idle)
+
+            flip = 'h' if face_dx < 0.0 else ''
+            draw_size = 128  # 64x64 도트의 2배 정수 스케일링 (선명한 도트 유지)
+            sheet.clip_composite_draw(frame * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+            if self.damage_flash_timer > 0.0:
+                pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
+        elif (img := image_manager.get_image('player')) is not None:
             if self.state == STATE_DASH:
                 face_dx = self.dash_dir_x
             elif self.state == STATE_ROLL:
