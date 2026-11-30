@@ -11,6 +11,7 @@ import pico2d
 import game_world
 import game_framework
 import config
+import sound_manager
 from entities.shuriken import STATE_FLYING, STATE_RETURNING, STATE_EMBEDDED
 
 
@@ -218,6 +219,7 @@ class Enemy:
 
         self.hit_flash_timer = 0.12
         self.attach_shuriken(shuriken)
+        sound_manager.play_sfx('sfx_hit')
 
         return True
 
@@ -530,13 +532,9 @@ class Shielder(Enemy):
         if dot > 0.0:
             # === 배후 피격: 방패를 뚫고 등 뒤 적중 (처형 활성화) ===
             self.is_executable = True
-            self.hp = max(0.0, self.hp - self.shuriken_hit_damage)
             self.hit_flash_timer = 0.12
             self.attach_shuriken(shuriken)
-
-            if self.hp <= 0.0:
-                self.is_dead = True
-                self.release_embedded_shurikens()
+            sound_manager.play_sfx('sfx_hit')
 
             return True
 
@@ -564,6 +562,7 @@ class Shielder(Enemy):
             # 방패 피격 이펙트 (황금색/백색 불꽃 섬광 및 약한 화면 진동)
             self.shield_flash_timer = 0.15
             game_framework.start_screen_shake(4.0, 0.08)
+            sound_manager.play_sfx('sfx_ricochet')
 
             return True
 
@@ -802,6 +801,7 @@ class Sniper(Enemy):
 
         self.muzzle_flash_timer = 0.12
         game_framework.start_screen_shake(5.0, 0.08)
+        sound_manager.play_sfx('sfx_sniper_fire')
 
     def draw(self) -> None:
         super().draw()

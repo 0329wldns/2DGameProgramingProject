@@ -9,6 +9,7 @@ import pico2d
 from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1, SDLK_F2
 import game_framework
 import game_world
+import sound_manager
 from entities.player import Player, STATE_BULLET_TIME, STATE_DASH
 from entities.obstacle import Obstacle
 from entities.shuriken import Shuriken
@@ -32,6 +33,7 @@ def init() -> None:
     obstacles.clear()
     enemies.clear()
     game_framework.set_time_scale(1.0)
+    sound_manager.init()
 
     # 시스템 기본 커서를 숨기고 인게임 크로스헤어로 대체
     pico2d.hide_cursor()

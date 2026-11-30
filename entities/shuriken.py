@@ -9,6 +9,7 @@ from typing import Any
 import pico2d
 import game_world
 import config
+import sound_manager
 
 # 수리검 상태 상수
 STATE_FLYING: int = 0
@@ -58,6 +59,7 @@ class Shuriken:
             hit_wall = True
 
         if hit_wall:
+            sound_manager.play_sfx('sfx_ricochet')
             self.bounce_count += 1
             if self.bounce_count >= self.max_bounce:
                 self.state = STATE_RETURNING
@@ -82,6 +84,7 @@ class Shuriken:
         # 플레이어 회수 거리 도달 또는 오버슈트 방지 즉시 회수
         if dist <= catch_dist or move_step >= dist:
             self.owner.current_ammo = min(self.owner.max_ammo, self.owner.current_ammo + 1)
+            sound_manager.play_sfx('sfx_return')
             game_world.remove_object(self)
             return
 

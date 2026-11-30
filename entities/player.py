@@ -17,6 +17,7 @@ from sdl2 import (
 import game_world
 import game_framework
 import config
+import sound_manager
 from entities.shuriken import Shuriken
 
 # 플레이어 상태 머신(FSM) 상수
@@ -67,6 +68,7 @@ class Player:
         self.dash_killed_any: bool = False      # 이번 돌진(최초/연쇄)에서 적 처치 여부
         self.in_bullet_time_dash: bool = False  # 불릿타임 중 연쇄 돌진 진행 중 플래그
         self.chain_kill_count: int = 0          # 불릿타임 내 누적 처치 수
+        self._bullet_tick_accum: float = 0.0    # 불릿타임 초침 사운드 누적 타이머
 
         # 청록색 궤적 잔상 관리 (PRD 5.2절)
         # 각 잔상: [x, y, timer, max_timer, dir_x, dir_y]
@@ -115,6 +117,7 @@ class Player:
         game_world.add_object(shuriken, game_world.LAYER_PROJECTILE)
 
         self.current_ammo -= 1
+        sound_manager.play_sfx('sfx_throw')
 
     def handle_event(self, event: Any) -> None:
         """키보드 및 마우스 입력 이벤트 처리"""
@@ -234,6 +237,8 @@ class Player:
         self.dash_killed_any = True
 
         # 타격감 연출: Hit-Stop 0.08초, Screen Shake, 잔상 및 타겟 섬광 (PRD 5.2절)
+        sound_manager.play_sfx('sfx_dash')
+        sound_manager.play_sfx('sfx_execute')
         game_framework.start_hit_stop(config.HIT_STOP_DURATION)
         game_framework.start_screen_shake(config.SCREEN_SHAKE_INTENSITY, config.SCREEN_SHAKE_DURATION)
         if hasattr(target, 'hit_flash_timer'):
@@ -296,6 +301,7 @@ class Player:
                     dot = enemy.dir_x * self.dash_dir_x + enemy.dir_y * self.dash_dir_y
                     if dot <= 0.0:
                         enemy.shield_flash_timer = 0.2
+                        sound_manager.play_sfx('sfx_ricochet')
                         game_framework.start_hit_stop(0.05)
                         game_framework.start_screen_shake(6.0, 0.08)
                         continue
@@ -304,6 +310,7 @@ class Player:
                 enemy.hp = 0.0
                 enemy.is_dead = True
                 self.dash_killed_any = True
+                sound_manager.play_sfx('sfx_execute')
                 if hasattr(enemy, 'hit_flash_timer'):
                     enemy.hit_flash_timer = 0.14
                 if hasattr(enemy, 'release_embedded_shurikens'):
@@ -337,6 +344,8 @@ class Player:
         self.bullet_time_timer = self.bullet_time_duration
         self.dash_killed_any = False
         self.chain_kill_count = 1
+        self._bullet_tick_accum = 0.0
+        sound_manager.play_sfx('sfx_bullet_enter')
         game_framework.set_time_scale(config.BULLET_TIME_SCALE)
 
     def exit_bullet_time(self) -> None:
@@ -347,8 +356,12 @@ class Player:
         game_framework.set_time_scale(1.0)
 
     def update_bullet_time(self, unscaled_dt: float) -> None:
-        """불릿타임 실제 시간 타이머 차감 및 만료 처리"""
+        """불릿타임 실제 시간 타이머 차감, 초침 사운드 및 만료 처리"""
         self.bullet_time_timer -= unscaled_dt
+        self._bullet_tick_accum += unscaled_dt
+        if self._bullet_tick_accum >= 0.35:
+            self._bullet_tick_accum -= 0.35
+            sound_manager.play_sfx('sfx_bullet_tick')
         if self.bullet_time_timer <= 0.0:
             self.exit_bullet_time()
 
@@ -382,6 +395,7 @@ class Player:
         if guarded:
             # 방패병 정면에 막힘: 데미지 0, 튕김 이펙트, 불릿타임 유지
             target.shield_flash_timer = 0.2
+            sound_manager.play_sfx('sfx_ricochet')
             game_framework.start_hit_stop(0.08)
             game_framework.start_screen_shake(8.0, 0.1)
             self.x = target.x - self.dash_dir_x * (target.radius + self.radius + 6.0)
@@ -403,6 +417,8 @@ class Player:
             self.bullet_time_timer = min(self.bullet_time_duration, self.bullet_time_timer + reward_time)
 
             # 타격감 연출
+            sound_manager.play_sfx('sfx_dash')
+            sound_manager.play_sfx('sfx_execute')
             game_framework.start_hit_stop(config.HIT_STOP_DURATION)
             game_framework.start_screen_shake(config.SCREEN_SHAKE_INTENSITY, config.SCREEN_SHAKE_DURATION)
             if hasattr(target, 'hit_flash_timer'):
@@ -455,6 +471,7 @@ class Player:
         self.state = STATE_ROLL
         self.roll_timer = self.roll_duration
         self.roll_cooldown_timer = self.roll_cooldown
+        sound_manager.play_sfx('sfx_roll')
 
     def update_roll(self, dt: float) -> None:
         """
@@ -502,6 +519,7 @@ class Player:
         """
         self.hp = max(0.0, self.hp - amount)
         self.damage_flash_timer = 0.15
+        sound_manager.play_sfx('sfx_player_hit')
         game_framework.start_screen_shake(8.0, 0.12)
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
