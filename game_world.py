@@ -46,10 +46,47 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                 obj.update(scaled_dt, unscaled_dt)
 
 
+def _depth_sort_key(obj: Any) -> float:
+    """
+    3/4 탑다운 원근(Y-Sorting) 깊이 정렬 키.
+    화면 위쪽(Y가 클수록)에 있는 객체가 먼저(뒤에) 그려지고,
+    화면 아래쪽(Y가 작을수록)에 있는 객체가 나중에(앞에) 그려집니다.
+    """
+    if hasattr(obj, 'bottom'):
+        # 장애물(기둥/벽): 바닥과 맞닿는 하단 전면 경계선 기준
+        return -float(obj.bottom)
+    # 캐릭터(플레이어/적): 발밑 접촉 지점 기준
+    return -(float(getattr(obj, 'y', 0.0)) - 26.0)
+
+
 def render() -> None:
-    """레이어 순서대로 모든 객체를 렌더링합니다."""
-    for layer in world:
-        for obj in layer:
+    """레이어 순서 및 3/4 탑다운 Y-Sorting을 적용하여 모든 객체를 렌더링합니다."""
+    # 1. 배경 레이어
+    for obj in world[LAYER_BACKGROUND]:
+        if hasattr(obj, 'draw'):
+            obj.draw()
+
+    # 2. 사망한 적(바닥 수묵 자국)은 항상 캐릭터·기둥 아래 바닥에 렌더링
+    depth_objects: list[Any] = []
+    for obj in world[LAYER_ENEMY]:
+        if getattr(obj, 'is_dead', False):
+            if hasattr(obj, 'draw'):
+                obj.draw()
+        else:
+            depth_objects.append(obj)
+
+    depth_objects.extend(world[LAYER_OBSTACLE])
+    depth_objects.extend(world[LAYER_PLAYER])
+
+    # 3. Y-Sorting 깊이 순 렌더링 (기둥 뒤로 숨기 / 앞으로 나오기)
+    depth_objects.sort(key=_depth_sort_key)
+    for obj in depth_objects:
+        if hasattr(obj, 'draw'):
+            obj.draw()
+
+    # 4. 투사체 및 UI 레이어
+    for layer_idx in (LAYER_PROJECTILE, LAYER_UI):
+        for obj in world[layer_idx]:
             if hasattr(obj, 'draw'):
                 obj.draw()
 
