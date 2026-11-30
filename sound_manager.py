@@ -27,16 +27,14 @@ _DEFAULT_VOLUMES: dict[str, int] = {
 
 _sfx_cache: dict[str, Any] = {}
 _initialized: bool = False
+_load_attempted: bool = False
 
 
 def init() -> None:
     """assets/sounds 폴더의 모든 WAV 효과음을 메모리에 로드합니다."""
-    global _initialized
+    global _initialized, _load_attempted
     _sfx_cache.clear()
-
-    if not getattr(pico2d, 'audio_on', False):
-        _initialized = False
-        return
+    _load_attempted = True
 
     if not os.path.isdir(_SOUNDS_DIR):
         _initialized = False
@@ -51,19 +49,21 @@ def init() -> None:
             wav = pico2d.load_wav(path)
             wav.set_volume(_DEFAULT_VOLUMES.get(key, 80))
             _sfx_cache[key] = wav
-        except Exception as exc:
-            print(f"[SoundManager] Failed to load {filename}: {exc}")
+        except Exception:
+            # 오디오 장치가 없거나 open_canvas() 전(헤드리스 테스트)이면 조용히 중단
+            _initialized = False
+            return
 
     _initialized = True
 
 
 def play_sfx(name: str, volume: int | None = None) -> None:
-    """등록된 효과음을 재생합니다. 미로드 상태면 자동 로드를 시도하거나 안전하게 무시합니다."""
-    if not getattr(pico2d, 'audio_on', False):
-        return
-
+    """등록된 효과음을 재생합니다. 미로드 상태면 1회 자동 로드를 시도하고 안전하게 무시합니다."""
     if not _initialized:
-        init()
+        if not _load_attempted:
+            init()
+        if not _initialized:
+            return
 
     wav = _sfx_cache.get(name)
     if wav is None:
@@ -79,6 +79,7 @@ def play_sfx(name: str, volume: int | None = None) -> None:
 
 def clear() -> None:
     """캐시된 사운드 리소스를 정리합니다."""
-    global _initialized
+    global _initialized, _load_attempted
     _sfx_cache.clear()
     _initialized = False
+    _load_attempted = False
