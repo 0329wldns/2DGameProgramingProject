@@ -166,8 +166,7 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
         enemy.is_hovered = False
 
     if player:
-        is_bt = (getattr(player, 'state', None) == STATE_BULLET_TIME)
-        best_target = player.find_aim_assist_target(allow_all_alive=is_bt)
+        best_target = player.find_aim_assist_target(allow_all_alive=False)
         if best_target is not None:
             best_target.is_hovered = True
 

@@ -90,11 +90,11 @@ class Shuriken:
             self.y += (to_y / dist) * move_step
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
-        """수리검 상태에 따른 물리 업데이트 (scaled_dt 기준)"""
+        """수리검 상태에 따른 물리 업데이트 (불릿타임 중에도 실시간 표식 연계를 위해 unscaled_dt 기준)"""
         if self.state == STATE_FLYING:
-            self.update_flying(scaled_dt)
+            self.update_flying(unscaled_dt)
         elif self.state == STATE_RETURNING:
-            self.update_returning(scaled_dt)
+            self.update_returning(unscaled_dt)
         elif self.state == STATE_EMBEDDED:
             pass  # 적에게 귀속된 상태 (추후 적 update에서 관리)
 

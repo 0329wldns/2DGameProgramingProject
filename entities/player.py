@@ -368,7 +368,7 @@ class Player:
         3. 타겟이 없는 빈 공간 클릭 시:
            - 커서 방향으로 맹목 돌진하며 불릿타임 해제(정상 시간 1.0 복귀)
         """
-        target = self.find_aim_assist_target(allow_all_alive=True)
+        target = self.find_aim_assist_target(allow_all_alive=False)
 
         if target is not None:
             to_x = target.x - self.x
@@ -582,7 +582,7 @@ class Player:
 
         # 2. 불릿타임 스마트 락온 조준선 및 착지 지점 시각화 (PRD 3.4 & 5.2절)
         if self.state == STATE_BULLET_TIME:
-            target = self.find_aim_assist_target(allow_all_alive=True)
+            target = self.find_aim_assist_target(allow_all_alive=False)
             if target is not None:
                 # 스마트 락온된 연쇄 처형 대상 표시선 (Bright Neon Cyan -> Gold)
                 pico2d.draw_line(int(self.x), int(self.y), int(target.x), int(target.y), r=255, g=220, b=50)
