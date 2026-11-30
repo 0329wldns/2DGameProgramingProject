@@ -93,6 +93,8 @@ class Player:
         # 스프라이트 시트 애니메이션 상태
         self.anim_time: float = 0.0
         self.is_moving: bool = False
+        self.throw_anim_duration: float = 0.18
+        self.throw_anim_timer: float = 0.0
 
     def shoot_shuriken(self) -> None:
         """
@@ -122,6 +124,7 @@ class Player:
         game_world.add_object(shuriken, game_world.LAYER_PROJECTILE)
 
         self.current_ammo -= 1
+        self.throw_anim_timer = self.throw_anim_duration
         sound_manager.play_sfx('sfx_throw')
 
     def handle_event(self, event: Any) -> None:
@@ -541,9 +544,11 @@ class Player:
             img[2] -= unscaled_dt
         self.afterimages = [img for img in self.afterimages if img[2] > 0.0]
 
-        # 쿨다운 및 애니메이션 타이머 갱신 (scaled_dt 기준)
+        # 쿨다운 및 애니메이션 타이머 갱신
         if self.roll_cooldown_timer > 0.0:
             self.roll_cooldown_timer = max(0.0, self.roll_cooldown_timer - scaled_dt)
+        if self.throw_anim_timer > 0.0:
+            self.throw_anim_timer = max(0.0, self.throw_anim_timer - unscaled_dt)
         self.anim_time += scaled_dt
 
         # FSM 상태별 이동 처리
@@ -609,20 +614,25 @@ class Player:
                 face_dx = self.dash_dir_x
                 prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
                 frame = min(3, int(prog * 4.0))
-                row_bottom = 0      # 4행: 발도 일섬
+                row_bottom = 64     # 4행: 발도 일섬
             elif self.state == STATE_ROLL:
                 face_dx = self.roll_dir_x
                 prog = 1.0 - max(0.0, min(1.0, self.roll_timer / max(1e-5, self.roll_duration)))
                 frame = min(3, int(prog * 4.0))
-                row_bottom = 64     # 3행: 구르기
+                row_bottom = 128    # 3행: 구르기
+            elif self.throw_anim_timer > 0.0:
+                face_dx = self.mouse_x - self.x
+                prog = 1.0 - max(0.0, min(1.0, self.throw_anim_timer / max(1e-5, self.throw_anim_duration)))
+                frame = min(3, int(prog * 4.0))
+                row_bottom = 0      # 5행: 쿠나이 투척
             elif self.state == STATE_NORMAL and self.is_moving:
                 face_dx = self.mouse_x - self.x
                 frame = int(self.anim_time * 10.0) % 4
-                row_bottom = 128    # 2행: 달리기
+                row_bottom = 192    # 2행: 달리기
             else:
                 face_dx = self.mouse_x - self.x
                 frame = int(self.anim_time * 6.0) % 4
-                row_bottom = 192    # 1행: 대기(Idle)
+                row_bottom = 256    # 1행: 대기(Idle)
 
             flip = 'h' if face_dx < 0.0 else ''
             draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
