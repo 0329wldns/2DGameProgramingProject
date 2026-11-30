@@ -139,8 +139,9 @@ class Obstacle:
         return True
 
     def draw(self) -> None:
-        """기둥 렌더링 (3/4 입체 석조 기둥 + 바닥 접지 그림자, 미로드 시 사각형 폴백)"""
-        pillar_img = image_manager.get_image('obstacle_pillar')
+        """기둥 렌더링 (도트 밀도 일치 종/횡 석조 기둥 + 바닥 접지 그림자, 미로드 시 사각형 폴백)"""
+        pillar_key = 'obstacle_pillar_v' if self.height > self.width else 'obstacle_pillar_h'
+        pillar_img = image_manager.get_image(pillar_key) or image_manager.get_image('obstacle_pillar')
         if pillar_img is not None:
             shadow_img = image_manager.get_image('shadow')
             if shadow_img is not None:
