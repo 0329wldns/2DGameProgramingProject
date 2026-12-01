@@ -12,15 +12,17 @@ from entities.shuriken import STATE_FLYING, STATE_RETURNING
 
 
 class Obstacle:
-    def __init__(self, x: float, y: float, width: float, height: float) -> None:
+    def __init__(self, x: float, y: float, width: float, height: float, kind: str = 'pillar') -> None:
         """
-        x, y: 기둥의 중심 좌표
-        width, height: 기둥의 너비와 높이
+        x, y: 장애물 중심 좌표
+        width, height: 장애물 너비와 높이
+        kind: 'pillar'(독립 석조 기둥) 또는 'wall'(연속 구획 석조 벽체)
         """
         self.x: float = x
         self.y: float = y
         self.width: float = width
         self.height: float = height
+        self.kind: str = kind
 
         self.half_w: float = width / 2.0
         self.half_h: float = height / 2.0
@@ -138,8 +140,47 @@ class Obstacle:
 
         return True
 
+    def _draw_wall(self) -> None:
+        """3/4 탑다운 세피리아풍 연속 석조 벽체 렌더링 (임의 길이·두께 무왜곡 지원)"""
+        l = int(self.left)
+        b = int(self.bottom)
+        r = int(self.right)
+        t = int(self.top)
+        w = r - l
+        h = t - b
+
+        # 1. 하단 접지 그림자
+        pico2d.draw_rectangle(l + 2, b - 10, r + 4, b + 2, r=10, g=12, b=18, filled=True)
+
+        # 2. 어두운 #0E0E16 외곽선 바탕
+        pico2d.draw_rectangle(l, b, r, t, r=14, g=14, b=22, filled=True)
+
+        # 3. 앞면 입체 석조 면 (하단 14px) & 상단 평면 캡
+        front_h = min(16, max(8, h // 3))
+        cap_b = b + 2 + front_h
+        if cap_b < t - 2:
+            pico2d.draw_rectangle(l + 2, b + 2, r - 2, cap_b, r=40, g=46, b=60, filled=True)
+            pico2d.draw_rectangle(l + 2, cap_b, r - 2, t - 2, r=68, g=76, b=94, filled=True)
+            # 상단 베벨 하이라이트
+            pico2d.draw_line(l + 3, t - 3, r - 3, t - 3, r=102, g=114, b=136)
+            pico2d.draw_line(l + 3, cap_b, r - 3, cap_b, r=28, g=32, b=44)
+        else:
+            pico2d.draw_rectangle(l + 2, b + 2, r - 2, t - 2, r=62, g=70, b=88, filled=True)
+
+        # 4. 석재 블록 줄눈(Mortar seams)
+        if w >= h:
+            for sx in range(l + 64, r - 16, 64):
+                pico2d.draw_line(sx, b + 3, sx, t - 3, r=32, g=36, b=48)
+        else:
+            for sy in range(b + 64, t - 16, 64):
+                pico2d.draw_line(l + 3, sy, r - 3, sy, r=32, g=36, b=48)
+
     def draw(self) -> None:
-        """기둥 렌더링 (도트 밀도 일치 종/횡 석조 기둥 + 바닥 접지 그림자, 미로드 시 사각형 폴백)"""
+        """장애물 렌더링 (wall: 연속 석조 벽체 / pillar: 도트 밀도 일치 석조 기둥)"""
+        if self.kind == 'wall':
+            self._draw_wall()
+            return
+
         pillar_key = 'obstacle_pillar_v' if self.height > self.width else 'obstacle_pillar_h'
         pillar_img = image_manager.get_image(pillar_key) or image_manager.get_image('obstacle_pillar')
         if pillar_img is not None:

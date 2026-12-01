@@ -168,6 +168,7 @@ def init(stage_index: int | None = None) -> None:
             y=float(p_cfg['y']),
             width=float(p_cfg['width']),
             height=float(p_cfg['height']),
+            kind=str(p_cfg.get('kind', 'pillar')),
         )
         obstacles.append(obs)
         game_world.add_object(obs, game_world.LAYER_OBSTACLE)
