@@ -651,12 +651,33 @@ class Shielder(Enemy):
             return True
 
     def draw(self) -> None:
-        """방패병 렌더링: 스프라이트 시트 우선, 미로드/방어 섬광 시 전방 방패 보조 표시"""
+        """방패병 렌더링: 본체와 분리된 오니 방패를 360도 방어 방향에 맞춰 회전·깊이 정렬 렌더링"""
+        shield_img = image_manager.get_image('shielder_shield_flash' if self.shield_flash_timer > 0.0 else 'shielder_shield')
+
+        def draw_rotated_shield() -> None:
+            if shield_img is None:
+                return
+            sx = int(self.x + self.dir_x * (self.radius + 4.0))
+            sy = int(self.y + self.dir_y * (self.radius + 4.0) - 2.0)
+            if self.dir_x >= 0.0:
+                flip = ''
+                angle = math.atan2(self.dir_y, self.dir_x)
+            else:
+                flip = 'h'
+                angle = -math.atan2(self.dir_y, -self.dir_x)
+            shield_img.composite_draw(angle, flip, sx, sy, shield_img.w, shield_img.h)
+
+        # 위쪽(dir_y > 0.35)을 바라볼 때는 방패가 본체 뒤로 들어가도록 Y-정렬
+        if not self.is_dead and shield_img is not None and self.dir_y > 0.35:
+            draw_rotated_shield()
+
         super().draw()
 
         if self.is_dead:
             return
-        if image_manager.get_image('enemy_shielder_sheet') is not None and self.shield_flash_timer <= 0.0:
+        if shield_img is not None:
+            if self.dir_y <= 0.35:
+                draw_rotated_shield()
             return
 
         # 전방 방패 (Convex Tower Shield) 렌더링
