@@ -32,7 +32,7 @@ PLAYER_ROLL_COOLDOWN: float = 0.35      # 구르기 재사용 대기시간 (초)
 
 # 일섬 돌진(Dash) & 스마트 에임 어시스트 파라미터
 PLAYER_DASH_SPEED: float = 3600.0       # 일섬 기본 이동 속도 (px/s, 불릿타임 0.1x 적용 시 약 1.11초)
-PLAYER_DASH_DISTANCE: float = 400.0     # 일섬 관통 고정 거리 (px)
+PLAYER_DASH_DISTANCE: float = 250.0     # 일섬 관통 고정 거리 (px, 방 구조 맞춤)
 PLAYER_DASH_BURST_START: float = 2.10   # 돌진 초반 가속 배율 (강렬한 초반 급발진)
 PLAYER_DASH_BURST_END: float = 0.35     # 돌진 후반 감속 배율
 PLAYER_AIM_ASSIST_RADIUS: float = 90.0  # 스마트 에임 어시스트 자석 유도 반경 (px)
