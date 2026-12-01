@@ -269,7 +269,12 @@ def draw() -> None:
     idle_sheet = image_manager.get_image('player_idle_sheet')
     if idle_sheet is not None:
         frame = int(_elapsed * config.PLAYER_IDLE_ANIM_FPS) % 6
-        idle_sheet.clip_composite_draw(frame * 64, 0, 64, 64, 0.0, '', hero_x, hero_y, 216, 216)
+        cols = max(1, idle_sheet.w // 64)
+        rows = max(1, idle_sheet.h // 64)
+        col = frame % cols
+        row_from_top = min(rows - 1, frame // cols)
+        row_bottom = (rows - 1 - row_from_top) * 64
+        idle_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, '', hero_x, hero_y, 216, 216)
 
     kunai = image_manager.get_image('kunai')
     if kunai is not None:
