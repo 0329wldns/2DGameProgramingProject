@@ -437,9 +437,8 @@ def _draw_cinematic_overlay(p: Player) -> None:
 
 def draw() -> None:
     """씬 렌더링"""
-    pico2d.clear_canvas()
-
-    # 0. 신사 석조 안뜰 배경 렌더링 (카메라 킥/진동 ±40px 시에도 흰 배경이 노출되지 않도록 여백 포함)
+    # 주의: pico2d.clear_canvas()는 (200,200,210) 밝은 회백색으로 뷰포트를 무시하고 전체 클리어하므로 사용하지 않음
+    # 0. 신사 석조 안뜰 배경 렌더링 (카메라 킥/진동 ±40px 시에도 여백이 노출되지 않도록 여유 포함)
     bg = image_manager.get_image('bg_floor')
     if bg is not None:
         bg.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH + 80, config.CANVAS_HEIGHT + 80)

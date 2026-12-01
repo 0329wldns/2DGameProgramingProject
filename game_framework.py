@@ -240,20 +240,22 @@ def run(start_scene: Any) -> None:
         else:
             current_scene.update(scaled_dt, unscaled_dt)
 
-        # 3. 화면 진동 + 방향성 카메라 킥 뷰포트 오프셋 적용 후 씬 렌더링
+        # 3. 어두운 배경(#05080E)으로 전체 타겟 클리어 후 화면 진동 + 방향성 카메라 킥 뷰포트 오프셋 적용
         total_ox = shake_offset_x + kick_offset_x
         total_oy = shake_offset_y + kick_offset_y
         renderer = getattr(_pico2d_internal, 'renderer', None)
-        if renderer is not None and (total_ox != 0.0 or total_oy != 0.0):
-            # 카메라 킥/진동으로 뷰포트가 밀릴 때 외곽 여백이 흰색으로 번쩍이지 않도록 어두운 색으로 클리어
+        if renderer is not None:
             default_rect = SDL_Rect(0, 0, logical_width, logical_height)
             SDL_RenderSetViewport(renderer, default_rect)
             SDL_SetRenderDrawColor(renderer, 5, 8, 14, 255)
             SDL_RenderClear(renderer)
-            view_rect = SDL_Rect(int(total_ox), int(total_oy), logical_width, logical_height)
-            SDL_RenderSetViewport(renderer, view_rect)
-            current_scene.draw()
-            SDL_RenderSetViewport(renderer, default_rect)
+            if total_ox != 0.0 or total_oy != 0.0:
+                view_rect = SDL_Rect(int(total_ox), int(total_oy), logical_width, logical_height)
+                SDL_RenderSetViewport(renderer, view_rect)
+                current_scene.draw()
+                SDL_RenderSetViewport(renderer, default_rect)
+            else:
+                current_scene.draw()
         else:
             current_scene.draw()
 
