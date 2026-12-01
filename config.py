@@ -58,6 +58,11 @@ SHIELDER_RADIUS: float = 24.0           # 거구 탱커 히트박스 반경 (px)
 SHIELDER_MAX_HP: float = 140.0          # 방패병 최대 체력
 SHIELDER_MOVE_SPEED: float = 75.0       # 플레이어 추적 전진 속도 (px/s)
 SHIELDER_TURN_RATE: float = 1.6         # 묵직한 방패 회전 속도 (rad/s)
+SHIELDER_ATTACK_RANGE: float = 68.0     # 근접 방패 강타 개시 사거리 (px)
+SHIELDER_WINDUP_DURATION: float = 0.40  # 방패 강타 예비 동작 시간 (초)
+SHIELDER_BASH_DURATION: float = 0.14    # 방패 강타 돌진 지속 시간 (초)
+SHIELDER_ATTACK_COOLDOWN: float = 1.4   # 방패 강타 후 쿨다운 (초)
+SHIELDER_ATTACK_DAMAGE: float = 20.0    # 방패 강타 피해량
 
 # 4.2 원거리 저격병(Sniper)
 SNIPER_RADIUS: float = 18.0             # 저격병 히트박스 반경 (px)
@@ -113,4 +118,4 @@ SLASH_SPARK_COUNT: int = 14             # 적 처치 시 전방 불티 스파크
 CINEMATIC_MAX_SLANT_RAD: float = 0.065  # 최대 사선 기울기 (rad, 약 ±3.7°)
 CINEMATIC_DASH_BAR_ALPHA: float = 0.72  # 돌진 중 사선 바 투명도
 CINEMATIC_DASH_INSET: float = 68.0      # 돌진 중 사선 바 중앙 여백 (px)
-CINEMATIC_SPEEDLINE_COUNT: int = 40     # 돌진 중 사선 스피드라인 개수 (고밀도 촘촘 배치)
+CINEMATIC_SPEEDLINE_COUNT: int = 30     # 돌진 중 사선 스피드라인 개수 (고밀도 촘촘 배치)

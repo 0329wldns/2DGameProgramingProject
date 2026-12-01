@@ -487,6 +487,11 @@ class Shielder(Enemy):
     - 오직 벽이나 기둥을 이용한 반사 투척으로 배후(F · V > 0)를 노려야만 일격 처형 마커가 점등됨.
     - 플레이어를 향해 묵직하게 전진(SHIELDER_MOVE_SPEED)하며 압박함.
     """
+    STATE_GUARD: int    = 0
+    STATE_WINDUP: int   = 1
+    STATE_BASH: int     = 2
+    STATE_COOLDOWN: int = 3
+
     def __init__(
         self,
         x: float,
@@ -502,9 +507,111 @@ class Shielder(Enemy):
         self.turn_rate: float = config.SHIELDER_TURN_RATE
         self.shield_flash_timer: float = 0.0
         self.enemy_type: str = "shielder"
+        self.shielder_state: int = self.STATE_GUARD
+        self.state_timer: float = 0.0
+        self.attack_hit_done: bool = False
+
+    def _is_clear(self, px: float, py: float) -> bool:
+        """좌표가 아레나 내부이며 모든 장애물과 충분한 여유를 두고 떨어져 있는지 검사합니다."""
+        pad = self.radius + 6.0
+        if px < pad or px > config.CANVAS_WIDTH - pad or py < pad or py > config.CANVAS_HEIGHT - pad:
+            return False
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            if (obs.left - pad) <= px <= (obs.right + pad) and (obs.bottom - pad) <= py <= (obs.top + pad):
+                return False
+        return True
+
+    def _first_blocking_obs(self, x1: float, y1: float, x2: float, y2: float, pad: float) -> Any:
+        """선분 (x1, y1) -> (x2, y2)를 가장 먼저 가로막는 장애물을 반환합니다."""
+        blocking = None
+        min_t = float('inf')
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            hit, t = segment_intersects_aabb(
+                x1, y1, x2, y2,
+                obs.left - pad, obs.right + pad,
+                obs.bottom - pad, obs.top + pad,
+            )
+            if hit and 0.0 <= t < min_t:
+                min_t = t
+                blocking = obs
+        return blocking
+
+    def _compute_guard_goal(self, protected_ally: Any) -> tuple[float, float]:
+        """
+        보호 대상(Sniper 등)과 플레이어 사이의 벽/기둥 배치를 고려해 최적 호위 위치를 산출합니다.
+        - 아군-플레이어 사이가 뚫려 있으면: 기존 부채꼴(Arc) 호위 슬롯 위치 반환
+        - 아군-플레이어 사이에 벽이 있고 방패병이 플레이어 쪽(방패병-벽-저격병)에 있으면:
+          벽을 등지고 플레이어의 우회 사선(벽 모서리 측면)을 막거나 플레이어를 직접 압박할 위치 반환
+        """
+        to_p_x = self.target.x - protected_ally.x
+        to_p_y = self.target.y - protected_ally.y
+        p_dist = math.hypot(to_p_x, to_p_y)
+        if p_dist <= 1.0:
+            return self.x, self.y
+
+        dir_to_p_x = to_p_x / p_dist
+        dir_to_p_y = to_p_y / p_dist
+
+        cohort = [
+            e for e in game_world.world[game_world.LAYER_ENEMY]
+            if getattr(e, 'enemy_type', '') == 'shielder' and not getattr(e, 'is_dead', False)
+        ]
+        cohort.sort(key=lambda s: id(s))
+        total_cohort = len(cohort)
+        my_idx = cohort.index(self) if self in cohort else 0
+
+        tx = -dir_to_p_y
+        ty = dir_to_p_x
+        if total_cohort <= 1:
+            slot_offset = 0.0
+        elif total_cohort == 2:
+            slot_offset = -36.0 if my_idx == 0 else 36.0
+        else:
+            slot_offset = (my_idx - (total_cohort - 1) / 2.0) * 44.0
+
+        guard_offset = min(110.0, p_dist * 0.45)
+        center_x = protected_ally.x + dir_to_p_x * guard_offset
+        center_y = protected_ally.y + dir_to_p_y * guard_offset
+        arc_pullback = 8.0 if abs(slot_offset) > 0.0 else 0.0
+        ideal_x = center_x + tx * slot_offset - dir_to_p_x * arc_pullback
+        ideal_y = center_y + ty * slot_offset - dir_to_p_y * arc_pullback
+
+        pad = self.radius + 4.0
+        wall_obs = self._first_blocking_obs(protected_ally.x, protected_ally.y, self.target.x, self.target.y, pad)
+        if wall_obs is None and self._is_clear(ideal_x, ideal_y):
+            if self._first_blocking_obs(self.x, self.y, ideal_x, ideal_y, pad) is None:
+                return ideal_x, ideal_y
+
+        # 벽이 아군과 플레이어를 가리고 있거나 이상적 호위점이 막힌 경우:
+        # 방패병이 벽의 플레이어 쪽(방패병-벽-저격병)에 있다면 벽을 뚫고 저격병 쪽으로 가려 하지 않고
+        # 플레이어의 우회 모서리(Flank)를 막는 위치로 전환
+        obs = wall_obs or self._first_blocking_obs(self.x, self.y, ideal_x, ideal_y, pad)
+        if obs is not None:
+            clearance = self.radius + 24.0
+            # 벽의 4개 모서리 후보 중 장애물/화면 밖이 아닌 곳만 선택
+            corners = [
+                (obs.left - clearance, obs.top + clearance),
+                (obs.right + clearance, obs.top + clearance),
+                (obs.left - clearance, obs.bottom - clearance),
+                (obs.right + clearance, obs.bottom - clearance),
+            ]
+            valid_corners = [c for c in corners if self._is_clear(c[0], c[1])]
+            if valid_corners:
+                # 플레이어와 방패병의 가중 합 거리가 가장 짧은 유효 우회 거점 선택
+                # (방패병-벽-저격병 구도에서는 플레이어 쪽 모서리를 선점해 우회 사격을 차단)
+                best_corner = min(
+                    valid_corners,
+                    key=lambda c: math.hypot(c[0] - self.target.x, c[1] - self.target.y) * 0.65
+                    + math.hypot(c[0] - self.x, c[1] - self.y) * 0.35,
+                )
+                return best_corner
+
+        if self._is_clear(ideal_x, ideal_y):
+            return ideal_x, ideal_y
+        return self.target.x, self.target.y
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
-        """방패병 상태 업데이트: 시선 회전, 플레이어 추적 전진, 방패 섬광 타이머 감쇄"""
+        """방패병 상태 업데이트: 시선 회전, 아군 호위/단독 압박, 근접 방패 강타"""
         if self.shield_flash_timer > 0.0:
             self.shield_flash_timer = max(0.0, self.shield_flash_timer - unscaled_dt)
 
@@ -513,82 +620,102 @@ class Shielder(Enemy):
         if self.is_dead:
             return
 
-        # 플레이어 및 아군 보호 인터셉트 이동 AI
         if self.target is not None and not getattr(self.target, 'is_dead', False):
-            # 1. 보호할 아군(특히 Sniper) 탐색
-            protected_ally = None
-            min_dist_to_ally = float('inf')
+            to_p_x = self.target.x - self.x
+            to_p_y = self.target.y - self.y
+            dist_to_player = math.hypot(to_p_x, to_p_y)
+            target_rad = getattr(self.target, 'radius', 20.0)
 
-            for enemy in game_world.world[game_world.LAYER_ENEMY]:
-                if enemy is self or getattr(enemy, 'is_dead', False) or getattr(enemy, 'hp', 0.0) <= 0.0:
-                    continue
-                # Sniper 아키타입이 있다면 최우선 보호 대상으로 지정
-                if getattr(enemy, 'enemy_type', '') == 'sniper':
-                    protected_ally = enemy
-                    break
-                d = math.hypot(enemy.x - self.x, enemy.y - self.y)
-                if d < min_dist_to_ally:
-                    min_dist_to_ally = d
-                    protected_ally = enemy
+            if self.shielder_state == self.STATE_WINDUP:
+                self.state_timer -= scaled_dt
+                if self.state_timer <= 0.0:
+                    self.shielder_state = self.STATE_BASH
+                    self.state_timer = config.SHIELDER_BASH_DURATION
+                    self.attack_hit_done = False
 
-            if protected_ally is not None:
-                # === 아군 보호 인터셉트 가드 모드 (다중 방패병 V자 부채꼴 슬롯 진형) ===
-                to_p_x = self.target.x - protected_ally.x
-                to_p_y = self.target.y - protected_ally.y
-                p_dist = math.hypot(to_p_x, to_p_y)
+            elif self.shielder_state == self.STATE_BASH:
+                bash_speed = self.move_speed * 2.5
+                self.x += self.dir_x * bash_speed * scaled_dt
+                self.y += self.dir_y * bash_speed * scaled_dt
 
-                if p_dist > 1.0:
-                    dir_to_p_x = to_p_x / p_dist
-                    dir_to_p_y = to_p_y / p_dist
+                if not self.attack_hit_done:
+                    if dist_to_player <= self.radius + target_rad + 14.0:
+                        self.target.take_damage(config.SHIELDER_ATTACK_DAMAGE)
+                        self.attack_hit_done = True
 
-                    # 동일 아군 보호 시 겹침을 방지하는 다중 방패병 호위 슬롯 계산
-                    cohort = [
-                        e for e in game_world.world[game_world.LAYER_ENEMY]
-                        if getattr(e, 'enemy_type', '') == 'shielder' and not getattr(e, 'is_dead', False)
-                    ]
-                    cohort.sort(key=lambda s: id(s))
-                    total_cohort = len(cohort)
-                    my_idx = cohort.index(self) if self in cohort else 0
+                self.state_timer -= scaled_dt
+                if self.state_timer <= 0.0:
+                    self.shielder_state = self.STATE_COOLDOWN
+                    self.state_timer = config.SHIELDER_ATTACK_COOLDOWN
 
-                    # 접선(Tangent) 단위 벡터: 시선 기준 좌/우 축
-                    tx = -dir_to_p_y
-                    ty = dir_to_p_x
-
-                    if total_cohort <= 1:
-                        slot_offset = 0.0
-                    elif total_cohort == 2:
-                        # 2기 호위 시: 좌측 날개(-36px) 및 우측 날개(+36px)로 분할
-                        slot_offset = -36.0 if my_idx == 0 else 36.0
-                    else:
-                        slot_offset = (my_idx - (total_cohort - 1) / 2.0) * 44.0
-
-                    guard_offset = min(110.0, p_dist * 0.45)
-                    center_x = protected_ally.x + dir_to_p_x * guard_offset
-                    center_y = protected_ally.y + dir_to_p_y * guard_offset
-
-                    # 양 날개는 중앙보다 살짝 뒤로 물러나 부채꼴 V자(Arc) 형성
-                    arc_pullback = 8.0 if abs(slot_offset) > 0.0 else 0.0
-                    goal_x = center_x + tx * slot_offset - dir_to_p_x * arc_pullback
-                    goal_y = center_y + ty * slot_offset - dir_to_p_y * arc_pullback
-                else:
-                    goal_x, goal_y = self.x, self.y
-
-                move_dx = goal_x - self.x
-                move_dy = goal_y - self.y
-                move_dist = math.hypot(move_dx, move_dy)
-
-                if move_dist > 4.0:
-                    self.x += (move_dx / move_dist) * self.move_speed * scaled_dt
-                    self.y += (move_dy / move_dist) * self.move_speed * scaled_dt
             else:
-                # === 아군이 없을 때: 단독 플레이어 압박 모드 ===
-                to_x = self.target.x - self.x
-                to_y = self.target.y - self.y
-                dist = math.hypot(to_x, to_y)
-                min_stop_dist = self.radius + getattr(self.target, 'radius', 20.0) + 10.0
-                if dist > min_stop_dist:
-                    self.x += self.dir_x * self.move_speed * scaled_dt
-                    self.y += self.dir_y * self.move_speed * scaled_dt
+                if self.shielder_state == self.STATE_COOLDOWN:
+                    self.state_timer -= scaled_dt
+                    if self.state_timer <= 0.0:
+                        self.shielder_state = self.STATE_GUARD
+
+                speed_mult = 0.4 if self.shielder_state == self.STATE_COOLDOWN else 1.0
+
+                # 1. 보호할 아군(특히 Sniper) 탐색
+                protected_ally = None
+                min_dist_to_ally = float('inf')
+
+                for enemy in game_world.world[game_world.LAYER_ENEMY]:
+                    if enemy is self or getattr(enemy, 'is_dead', False) or getattr(enemy, 'hp', 0.0) <= 0.0:
+                        continue
+                    if getattr(enemy, 'enemy_type', '') == 'sniper':
+                        protected_ally = enemy
+                        break
+                    d = math.hypot(enemy.x - self.x, enemy.y - self.y)
+                    if d < min_dist_to_ally:
+                        min_dist_to_ally = d
+                        protected_ally = enemy
+
+                if protected_ally is not None:
+                    goal_x, goal_y = self._compute_guard_goal(protected_ally)
+                    move_dx = goal_x - self.x
+                    move_dy = goal_y - self.y
+                    move_dist = math.hypot(move_dx, move_dy)
+
+                    if move_dist > 4.0:
+                        self.x += (move_dx / move_dist) * self.move_speed * speed_mult * scaled_dt
+                        self.y += (move_dy / move_dist) * self.move_speed * speed_mult * scaled_dt
+                else:
+                    # 아군이 없을 때: 단독 플레이어 압박 모드 (장애물 우회 포함)
+                    blocking_obs = self._first_blocking_obs(
+                        self.x, self.y, self.target.x, self.target.y, self.radius + 4.0
+                    )
+                    if blocking_obs is not None:
+                        clearance = self.radius + 24.0
+                        corners = [
+                            (blocking_obs.left - clearance, blocking_obs.top + clearance),
+                            (blocking_obs.right + clearance, blocking_obs.top + clearance),
+                            (blocking_obs.left - clearance, blocking_obs.bottom - clearance),
+                            (blocking_obs.right + clearance, blocking_obs.bottom - clearance),
+                        ]
+                        valid = [c for c in corners if self._is_clear(c[0], c[1])]
+                        if valid:
+                            gx, gy = min(
+                                valid,
+                                key=lambda c: math.hypot(c[0] - self.x, c[1] - self.y)
+                                + math.hypot(self.target.x - c[0], self.target.y - c[1]),
+                            )
+                            mdx, mdy = gx - self.x, gy - self.y
+                            md = math.hypot(mdx, mdy)
+                            if md > 4.0:
+                                self.x += (mdx / md) * self.move_speed * speed_mult * scaled_dt
+                                self.y += (mdy / md) * self.move_speed * speed_mult * scaled_dt
+                    else:
+                        min_stop_dist = self.radius + target_rad + 10.0
+                        if dist_to_player > min_stop_dist:
+                            self.x += self.dir_x * self.move_speed * speed_mult * scaled_dt
+                            self.y += self.dir_y * self.move_speed * speed_mult * scaled_dt
+
+                # 근접 사거리 진입 시 방패 강타(WINDUP) 개시 (아군 유무 무관, 사선 차단 없을 때)
+                if self.shielder_state == self.STATE_GUARD and dist_to_player <= config.SHIELDER_ATTACK_RANGE:
+                    if self._first_blocking_obs(self.x, self.y, self.target.x, self.target.y, 4.0) is None:
+                        self.shielder_state = self.STATE_WINDUP
+                        self.state_timer = config.SHIELDER_WINDUP_DURATION
 
             # 화면 경계 이탈 방지
             self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
@@ -675,6 +802,17 @@ class Shielder(Enemy):
 
         if self.is_dead:
             return
+        if self.shielder_state in (self.STATE_WINDUP, self.STATE_BASH):
+            tx, ty = -self.dir_y, self.dir_x
+            reach = self.radius + (18.0 if self.shielder_state == self.STATE_WINDUP else 30.0)
+            arc_r, arc_g, arc_b = (255, 200, 60) if self.shielder_state == self.STATE_WINDUP else (255, 95, 70)
+            cx = self.x + self.dir_x * reach
+            cy = self.y + self.dir_y * reach
+            lx, ly = int(cx - tx * 24.0 - self.dir_x * 6.0), int(cy - ty * 24.0 - self.dir_y * 6.0)
+            mx, my = int(cx + self.dir_x * 6.0), int(cy + self.dir_y * 6.0)
+            rx, ry = int(cx + tx * 24.0 - self.dir_x * 6.0), int(cy + ty * 24.0 - self.dir_y * 6.0)
+            pico2d.draw_line(lx, ly, mx, my, r=arc_r, g=arc_g, b=arc_b)
+            pico2d.draw_line(mx, my, rx, ry, r=arc_r, g=arc_g, b=arc_b)
         if shield_img is not None:
             if self.dir_y <= 0.35:
                 draw_rotated_shield()
