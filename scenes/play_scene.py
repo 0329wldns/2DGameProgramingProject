@@ -347,7 +347,7 @@ def _draw_cinematic_overlay(p: Player) -> None:
             theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
             # 돌진 급발진 커브(PLAYER_DASH_BURST_START -> END)와 동일한 적분 거리로 스피드라인 속도 연동
             avg_burst = config.PLAYER_DASH_BURST_START + 0.5 * (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
-            streak_speed = 16000.0 * avg_burst
+            streak_speed = 28000.0 * avg_burst
             dir_sign = -1.0 if p.dash_dir_x >= 0.0 else 1.0
             min_inset = 960.0 * math.tan(abs(theta)) + 8.0
             inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
@@ -386,9 +386,9 @@ def _draw_cinematic_overlay(p: Player) -> None:
     H = float(config.CANVAS_HEIGHT)
     for i in range(streak_count):
         side = 1.0 if (i % 2 == 0) else -1.0
-        band_offset = 18.0 + ((i * 37) % 110)
-        line_len = (160.0 + ((i * 73) % 240)) if (is_dash or is_dash_exit) else (90.0 + ((i * 53) % 130))
-        travel = (((elapsed * streak_speed * dir_sign + i * 313.0) % 2600.0) - 1300.0)
+        band_offset = 10.0 + ((i * 19) % 72)
+        line_len = (190.0 + ((i * 61) % 260)) if (is_dash or is_dash_exit) else (90.0 + ((i * 53) % 130))
+        travel = (((elapsed * streak_speed * dir_sign + i * 173.0) % 2600.0) - 1300.0)
         base_y = (H - inset - band_offset) if side > 0 else (inset + band_offset)
         sx = cx + ux * travel
         sy = base_y + uy * travel

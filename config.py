@@ -33,8 +33,8 @@ PLAYER_ROLL_COOLDOWN: float = 0.35      # 구르기 재사용 대기시간 (초)
 # 일섬 돌진(Dash) & 스마트 에임 어시스트 파라미터
 PLAYER_DASH_SPEED: float = 3600.0       # 일섬 기본 이동 속도 (px/s, 불릿타임 0.1x 적용 시 약 1.11초)
 PLAYER_DASH_DISTANCE: float = 400.0     # 일섬 관통 고정 거리 (px)
-PLAYER_DASH_BURST_START: float = 1.45   # 돌진 초반 가속 배율 (초반 폭발감)
-PLAYER_DASH_BURST_END: float = 0.55     # 돌진 후반 감속 배율 (평균 1.0x 유지)
+PLAYER_DASH_BURST_START: float = 2.10   # 돌진 초반 가속 배율 (강렬한 초반 급발진)
+PLAYER_DASH_BURST_END: float = 0.35     # 돌진 후반 감속 배율
 PLAYER_AIM_ASSIST_RADIUS: float = 160.0 # 스마트 에임 어시스트 자석 유도 반경 (px)
 
 # ==========================================
@@ -87,7 +87,7 @@ CHASER_ATTACK_DAMAGE: float = 15.0      # 근접 타격 피해량
 # 5. 불릿타임 설정
 # ==========================================
 BULLET_TIME_SCALE: float = 0.05          # 기본 불릿타임 감속 배율
-BULLET_TIME_FAST_SCALE: float = 0.65     # 돌진 초반 급발진 구간 시간 배율 (65% -> 초고속 관통)
+BULLET_TIME_FAST_SCALE: float = 1.00     # 돌진 초반 급발진 구간 시간 배율 (100% 실시간 초고속 관통)
 BULLET_TIME_DEEP_SCALE: float = 0.05     # 돌진 후반 슬로우 관성 구간 배율 (5% -> 투척 여유)
 
 # ==========================================
@@ -113,4 +113,4 @@ SLASH_SPARK_COUNT: int = 14             # 적 처치 시 전방 불티 스파크
 CINEMATIC_MAX_SLANT_RAD: float = 0.065  # 최대 사선 기울기 (rad, 약 ±3.7°)
 CINEMATIC_DASH_BAR_ALPHA: float = 0.72  # 돌진 중 사선 바 투명도
 CINEMATIC_DASH_INSET: float = 68.0      # 돌진 중 사선 바 중앙 여백 (px)
-CINEMATIC_SPEEDLINE_COUNT: int = 18     # 돌진 중 사선 스피드라인 개수
+CINEMATIC_SPEEDLINE_COUNT: int = 40     # 돌진 중 사선 스피드라인 개수 (고밀도 촘촘 배치)
