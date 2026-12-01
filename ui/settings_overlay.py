@@ -50,7 +50,7 @@ def _apply_step(delta: float) -> None:
     new_vol = round(max(0.0, min(1.0, sound_manager.get_sfx_volume() + delta)), 2)
     sound_manager.set_sfx_volume(new_vol)
     if new_vol > 0.0:
-        sound_manager.play_sfx('sfx_return')
+        sound_manager.play_sfx('sfx_ui_click')
 
 
 def _apply_slider_x(mx: float) -> None:
@@ -87,14 +87,14 @@ def handle_event(event: Any) -> bool:
                 sound_manager.set_sfx_volume(0.0)
             else:
                 sound_manager.set_sfx_volume(_pre_mute_vol if _pre_mute_vol > 0.0 else 1.0)
-                sound_manager.play_sfx('sfx_return')
+                sound_manager.play_sfx('sfx_ui_click')
         return True
 
     if event.type == SDL_MOUSEBUTTONUP and event.button == SDL_BUTTON_LEFT:
         if _dragging_slider:
             _dragging_slider = False
             if sound_manager.get_sfx_volume() > 0.0:
-                sound_manager.play_sfx('sfx_return')
+                sound_manager.play_sfx('sfx_ui_click')
         return True
 
     if event.type == SDL_MOUSEMOTION and _dragging_slider:
@@ -119,7 +119,7 @@ def handle_event(event: Any) -> bool:
                 sound_manager.set_sfx_volume(0.0)
             else:
                 sound_manager.set_sfx_volume(_pre_mute_vol if _pre_mute_vol > 0.0 else 1.0)
-                sound_manager.play_sfx('sfx_return')
+                sound_manager.play_sfx('sfx_ui_click')
         elif _in_rect(mx, my, rects['close']) or not _in_rect(mx, my, rects['panel']):
             _dragging_slider = False
             return False

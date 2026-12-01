@@ -74,7 +74,6 @@ class Shuriken:
         self._returned = True
         if self.owner is not None:
             self.owner.current_ammo = min(self.owner.max_ammo, self.owner.current_ammo + 1)
-        sound_manager.play_sfx('sfx_return')
         game_world.remove_object(self)
 
     def update_returning(self, dt: float) -> None:

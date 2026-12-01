@@ -639,7 +639,6 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                 if _stage_exit is not None and current_stage_index + 1 < len(stages):
                     stage_state = 'EXIT_OPEN'
                     _clear_toast_timer = 2.2
-                    sound_manager.play_sfx('sfx_door_open')
                     if _exit_door is not None:
                         if _exit_door in obstacles:
                             obstacles.remove(_exit_door)
