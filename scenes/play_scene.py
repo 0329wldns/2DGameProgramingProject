@@ -435,20 +435,38 @@ def _draw_cinematic_overlay(p: Player) -> None:
             pico2d.draw_rectangle(mx - 1, my - 1, mx + 1, my + 1, r=120, g=245, b=255, filled=True)
 
 
+def _shift_world_objects(dx: int, dy: int) -> None:
+    """카메라 킥·진동 시 SDL 뷰포트 이동 없이 월드 객체만 임시 오프셋 이동"""
+    if dx == 0 and dy == 0:
+        return
+    for layer in game_world.world:
+        for obj in layer:
+            if hasattr(obj, 'x') and hasattr(obj, 'y'):
+                obj.x += dx
+                obj.y += dy
+            if hasattr(obj, 'afterimages'):
+                for img in obj.afterimages:
+                    img[0] += dx
+                    img[1] += dy
+
+
 def draw() -> None:
     """씬 렌더링"""
-    # 주의: pico2d.clear_canvas()는 (200,200,210) 밝은 회백색으로 뷰포트를 무시하고 전체 클리어하므로 사용하지 않음
-    # 0. 신사 석조 안뜰 배경 렌더링 (카메라 킥/진동 ±40px 시에도 여백이 노출되지 않도록 여유 포함)
+    ox, oy = game_framework.get_camera_offset()
+
+    # 0. 신사 석조 안뜰 배경 렌더링 (카메라 킥/진동 ±50px 시에도 여백 노출 0%)
     bg = image_manager.get_image('bg_floor')
     if bg is not None:
-        bg.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH + 80, config.CANVAS_HEIGHT + 80)
+        bg.draw(config.CANVAS_WIDTH // 2 + ox, config.CANVAS_HEIGHT // 2 + oy, config.CANVAS_WIDTH + 120, config.CANVAS_HEIGHT + 120)
 
-    # 1. 수리검 투척 및 반사 예상 궤적 가이드 렌더링 (F2 키로 토글 가능)
-    if show_trajectory and trajectory_guide and player:
-        trajectory_guide.render(player, obstacles)
-
-    # 2. 게임 월드 객체 렌더링 (장애물, 플레이어, 적, 수리검, UI)
-    game_world.render()
+    # 1~2. 궤적 가이드 및 게임 월드 객체 렌더링 (카메라 오프셋 적용 후 즉시 원복)
+    _shift_world_objects(ox, oy)
+    try:
+        if show_trajectory and trajectory_guide and player:
+            trajectory_guide.render(player, obstacles)
+        game_world.render()
+    finally:
+        _shift_world_objects(-ox, -oy)
 
     # 2-1. 좌상단 세피리아풍 체력바 & 탄창 HUD 렌더링
     if player is not None:

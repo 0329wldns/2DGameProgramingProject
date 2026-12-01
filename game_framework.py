@@ -127,6 +127,11 @@ def start_camera_kick(
     kick_timer = duration
 
 
+def get_camera_offset() -> tuple[int, int]:
+    """현재 프레임의 화면 진동 + 방향성 카메라 킥 오프셋을 반환합니다."""
+    return int(round(shake_offset_x + kick_offset_x)), int(round(shake_offset_y + kick_offset_y))
+
+
 def reset_visual_effects() -> None:
     """씬 리셋 또는 종료 시 진동/히트스탑 이펙트를 초기화합니다."""
     global hit_stop_timer, shake_timer, shake_duration, shake_intensity, shake_offset_x, shake_offset_y
@@ -241,23 +246,8 @@ def run(start_scene: Any) -> None:
         else:
             current_scene.update(scaled_dt, unscaled_dt)
 
-        # 3. 화면 진동 + 방향성 카메라 킥 뷰포트 오프셋 적용 후 씬 렌더링 (여백 노출 0%)
-        total_ox = shake_offset_x + kick_offset_x
-        total_oy = shake_offset_y + kick_offset_y
-        renderer = getattr(_pico2d_internal, 'renderer', None)
-        if renderer is not None and (total_ox != 0.0 or total_oy != 0.0):
-            default_rect = SDL_Rect(0, 0, logical_width, logical_height)
-            SDL_RenderSetViewport(renderer, default_rect)
-            # 뷰포트가 밀린 빈 테두리까지 실제 바닥 이미지로 완전히 덮어 색 번쩍임 자체를 제거
-            bg = image_manager.get_image('bg_floor')
-            if bg is not None:
-                bg.draw(logical_width // 2 + int(total_ox), logical_height // 2 - int(total_oy), logical_width + 120, logical_height + 120)
-            view_rect = SDL_Rect(int(total_ox), int(total_oy), logical_width, logical_height)
-            SDL_RenderSetViewport(renderer, view_rect)
-            current_scene.draw()
-            SDL_RenderSetViewport(renderer, default_rect)
-        else:
-            current_scene.draw()
+        # 3. 씬 렌더링 (SDL_RenderSetViewport 대신 안전한 월드 좌표 오프셋 사용)
+        current_scene.draw()
 
         # 프레임 제한을 위한 미세 딜레이
         elapsed = time.time() - current_time
