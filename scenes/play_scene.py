@@ -185,9 +185,9 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
         # 초반 쾌속(2600 px/s) -> 0.55초에 걸쳐 완만하게 최소 속도(240 px/s)까지 감속
         if _dash_visual_time < 0.55:
             t_v = _dash_visual_time / 0.55
-            vis_speed = 2600.0 + (240.0 - 2600.0) * (t_v ** 1.2)
+            vis_speed = 2600.0 + (700.0 - 2600.0) * (t_v ** 1.2)
         else:
-            vis_speed = 240.0
+            vis_speed = 700.0
         _dash_streak_phase += unscaled_dt * vis_speed
     elif _dash_exit_timer > 0.0:
         _was_dashing = False

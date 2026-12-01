@@ -134,30 +134,49 @@ class TrajectoryGuide:
 
         return points
 
-    def draw_dashed_segment(self, x1: float, y1: float, x2: float, y2: float) -> None:
-        """두 점 사이에 점선(Dashed Line)을 렌더링합니다."""
+    def draw_dashed_segment(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        color: tuple[int, int, int] = (40, 245, 255),
+        core_color: tuple[int, int, int] = (220, 255, 255),
+        thick: bool = True,
+    ) -> None:
+        """두 점 사이에 고대비 발광 점선(Dashed Line)을 렌더링합니다."""
         dist = math.hypot(x2 - x1, y2 - y1)
         if dist <= 1e-3:
             return
 
         dx = (x2 - x1) / dist
         dy = (y2 - y1) / dist
+        nx, ny = -dy, dx
 
         curr = 0.0
+        r, g, b = color
+        cr, cg, cb = core_color
         while curr < dist:
             seg_start = curr
             seg_end = min(dist, curr + self.dash_len)
-            sx = int(x1 + dx * seg_start)
-            sy = int(y1 + dy * seg_start)
-            ex = int(x1 + dx * seg_end)
-            ey = int(y1 + dy * seg_end)
-            pico2d.draw_line(sx, sy, ex, ey)
+            sx = x1 + dx * seg_start
+            sy = y1 + dy * seg_start
+            ex = x1 + dx * seg_end
+            ey = y1 + dy * seg_end
+            if thick:
+                for off in (-1.0, 1.0):
+                    pico2d.draw_line(
+                        int(sx + nx * off), int(sy + ny * off),
+                        int(ex + nx * off), int(ey + ny * off),
+                        r=r, g=g, b=b,
+                    )
+            pico2d.draw_line(int(sx), int(sy), int(ex), int(ey), r=cr, g=cg, b=cb)
             curr += self.step
 
     def render(self, player: Any, obstacles: list[Any]) -> None:
         """플레이어가 조준 중이고 탄창이 있을 때 예상 점선 궤적 렌더링"""
-        # 탄창이 없거나 구르기/돌진 중일 때는 궤적을 표시하지 않음
-        if getattr(player, 'current_ammo', 0) <= 0 or getattr(player, 'state', 0) != 0:
+        # 탄창이 없거나 구르기 중일 때는 궤적을 표시하지 않음 (일반·슬로우 돌진 중 투척 조준 지원)
+        if getattr(player, 'current_ammo', 0) <= 0 or getattr(player, 'state', 0) not in (0, 2):
             return
 
         to_x = player.mouse_x - player.x
@@ -175,13 +194,20 @@ class TrajectoryGuide:
 
         path_points = self.calculate_path(spawn_x, spawn_y, dir_x, dir_y, obstacles)
 
-        # 궤적 점선 및 반사 포인트 마커 렌더링
+        # 궤적 점선 및 반사 포인트 마커 렌더링 (1차 사선은 밝은 백청록, 도탄 후는 시안색으로 계층화)
         for i in range(len(path_points) - 1):
             p1 = path_points[i]
             p2 = path_points[i + 1]
-            self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1])
+            if i == 0:
+                self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1], color=(0, 235, 255), core_color=(225, 255, 255), thick=True)
+            else:
+                self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1], color=(0, 175, 225), core_color=(80, 240, 255), thick=False)
 
-            # 반사 지점에 작은 다이아몬드 앵커 표시
+            # 반사 지점에 시안 다이아몬드 앵커 표시
             hit_x, hit_y = int(p2[0]), int(p2[1])
-            pico2d.draw_rectangle(hit_x - 2, hit_y - 2, hit_x + 2, hit_y + 2)
+            rm = 5
+            pico2d.draw_line(hit_x, hit_y + rm, hit_x + rm, hit_y, r=120, g=250, b=255)
+            pico2d.draw_line(hit_x + rm, hit_y, hit_x, hit_y - rm, r=120, g=250, b=255)
+            pico2d.draw_line(hit_x, hit_y - rm, hit_x - rm, hit_y, r=120, g=250, b=255)
+            pico2d.draw_line(hit_x - rm, hit_y, hit_x, hit_y + rm, r=120, g=250, b=255)
 
