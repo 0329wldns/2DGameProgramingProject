@@ -370,6 +370,7 @@ def _draw_cinematic_overlay(p: Player) -> None:
         v_alpha = (0.82 * enter_ease) if ratio > 0.25 else (0.50 + 0.30 * abs(math.sin(p.bullet_time_timer * 18.0))) * exit_scale
         streak_count = 8
         streak_speed = 650.0
+        dir_sign = 1.0
 
     # 1. 극적인 심해·청록 비네팅 (산데비스탄 돌진 & 불릿타임 심리스 연결)
     vignette = image_manager.get_image('bullet_time_vignette')
