@@ -134,7 +134,7 @@ class Obstacle:
 
         shuriken.bounce_count += 1
         if shuriken.bounce_count >= shuriken.max_bounce:
-            shuriken.state = STATE_RETURNING
+            shuriken.return_to_magazine()
 
         return True
 

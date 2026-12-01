@@ -62,19 +62,20 @@ class Shuriken:
         if hit_wall:
             self.bounce_count += 1
             if self.bounce_count >= self.max_bounce:
-                self.state = STATE_RETURNING
+                self.return_to_magazine()
+
+    def return_to_magazine(self) -> None:
+        """반사 횟수를 모두 소모했을 때 비행 대기 없이 즉시 탄창으로 회수하고 소멸합니다."""
+        if getattr(self, '_returned', False):
+            return
+        self._returned = True
+        if self.owner is not None:
+            self.owner.current_ammo = min(self.owner.max_ammo, self.owner.current_ammo + 1)
+        sound_manager.play_sfx('sfx_return')
+        game_world.remove_object(self)
 
     def update_returning(self, dt: float) -> None:
-        """
-        # TODO(Copilot): 플레이어(owner) 추적 복귀 및 회수 처리
-        # PRD 3.1절 명세:
-        # 1. 플레이어 위치(owner.x, owner.y)를 향하는 방향 벡터(to_player_x, to_player_y) 계산
-        # 2. 방향 벡터 정규화 후 return_speed * dt 속도로 플레이어를 향해 고속 추적 이동
-        # 3. 플레이어와의 거리(math.hypot)가 (self.radius + owner.radius) 이하로 좁혀지거나,
-        #    이번 프레임 이동 거리가 남은 거리 이상일 때(오버슈트 방지):
-        #    - owner.current_ammo = min(owner.max_ammo, owner.current_ammo + 1)
-        #    - game_world.remove_object(self) 호출로 수리검 소멸
-        """
+        """플레이어(owner) 추적 복귀 및 회수 처리 (적 사망으로 해제된 수리검용)"""
         to_x = self.owner.x - self.x
         to_y = self.owner.y - self.y
         dist = math.hypot(to_x, to_y)
@@ -83,9 +84,7 @@ class Shuriken:
 
         # 플레이어 회수 거리 도달 또는 오버슈트 방지 즉시 회수
         if dist <= catch_dist or move_step >= dist:
-            self.owner.current_ammo = min(self.owner.max_ammo, self.owner.current_ammo + 1)
-            sound_manager.play_sfx('sfx_return')
-            game_world.remove_object(self)
+            self.return_to_magazine()
             return
 
         if dist > 0.0:

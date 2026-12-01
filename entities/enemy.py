@@ -790,10 +790,10 @@ class Shielder(Enemy):
             shuriken.x = self.x + self.dir_x * push_dist
             shuriken.y = self.y + self.dir_y * push_dist
 
-            # 도탄 카운트 증가 및 상한 도달 시 복귀 처리
+            # 도탄 카운트 증가 및 상한 도달 시 즉시 탄창 회수
             shuriken.bounce_count += 1
             if shuriken.bounce_count >= shuriken.max_bounce:
-                shuriken.state = STATE_RETURNING
+                shuriken.return_to_magazine()
 
             # 방패 피격 이펙트 (황금색/백색 불꽃 섬광 및 약한 화면 진동)
             self.shield_flash_timer = 0.15
