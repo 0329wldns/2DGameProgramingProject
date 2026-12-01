@@ -386,7 +386,8 @@ class Enemy:
         }.get(getattr(self, 'enemy_type', ''))
         chaser_sheet = image_manager.get_image('enemy_chaser_sheet') if getattr(self, 'enemy_type', '') == 'chaser' else None
         sniper_sheet = image_manager.get_image('enemy_sniper_sheet') if getattr(self, 'enemy_type', '') == 'sniper' else None
-        active_sheet = chaser_sheet or sniper_sheet
+        shielder_sheet = image_manager.get_image('enemy_shielder_sheet') if getattr(self, 'enemy_type', '') == 'shielder' else None
+        active_sheet = chaser_sheet or sniper_sheet or shielder_sheet
         sprite_img = active_sheet or (image_manager.get_image(sprite_key) if sprite_key else None)
         if chaser_sheet is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
@@ -420,6 +421,16 @@ class Enemy:
             row_bottom = (1 - (frame_idx // 4)) * 64
             draw_sz = int(round(64 * config.PIXEL_SCALE))
             sniper_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_sz, draw_sz)
+        elif shielder_sheet is not None:
+            flip = 'h' if self.dir_x < 0.0 else ''
+            if getattr(self, 'shield_flash_timer', 0.0) > 0.0:
+                frame_idx = 4 if self.shield_flash_timer > 0.08 else 5
+            else:
+                frame_idx = int(getattr(self, '_anim_time', 0.0) * 5.0) % 4
+            col = frame_idx % 4
+            row_bottom = (1 - (frame_idx // 4)) * 64
+            draw_sz = int(round(64 * config.PIXEL_SCALE))
+            shielder_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_sz, draw_sz)
         elif sprite_img is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
             target_h = 72.0
@@ -582,6 +593,7 @@ class Shielder(Enemy):
             # 화면 경계 이탈 방지
             self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
             self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
+        self._anim_time = getattr(self, '_anim_time', 0.0) + scaled_dt
 
     def resolve_shuriken_collision(self, shuriken: Any) -> bool:
         """
@@ -639,10 +651,12 @@ class Shielder(Enemy):
             return True
 
     def draw(self) -> None:
-        """방패병 렌더링: 본체 히트박스 + 전방 거대 방패(Tower Shield) 시각화"""
+        """방패병 렌더링: 스프라이트 시트 우선, 미로드/방어 섬광 시 전방 방패 보조 표시"""
         super().draw()
 
         if self.is_dead:
+            return
+        if image_manager.get_image('enemy_shielder_sheet') is not None and self.shield_flash_timer <= 0.0:
             return
 
         # 전방 방패 (Convex Tower Shield) 렌더링
