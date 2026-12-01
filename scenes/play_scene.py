@@ -327,9 +327,13 @@ def _draw_cinematic_overlay(p: Player) -> None:
         if is_dash_exit:
             exit_prog = 1.0 - max(0.0, min(1.0, _dash_exit_timer / 0.12))
             elapsed = _dash_exit_elapsed
-            intensity = max(0.0, 1.0 - exit_prog) * 0.25
+            intensity = max(0.0, 1.0 - exit_prog) * 0.65
             theta = _dash_exit_theta
             streak_speed = 14000.0
+            min_inset = 960.0 * math.tan(abs(theta)) + 8.0
+            start_inset = max(min_inset, config.CINEMATIC_DASH_INSET) * 0.25
+            # 사선 바와 함께 위/아래 화면 밖(-130px)으로 밀려나며 퇴장
+            inset = start_inset - (start_inset + 130.0) * exit_prog
         else:
             elapsed = max(0.0, dur - p.dash_timer)
             snap = min(1.0, (elapsed / dur) * 5.0)
@@ -337,9 +341,8 @@ def _draw_cinematic_overlay(p: Player) -> None:
             intensity = snap * fade_out
             theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
             streak_speed = 14000.0
-        # 얇은 쪽 끝도 최소 8px 이상 화면 안에 걸치도록 중앙 여백 보장
-        min_inset = 960.0 * math.tan(abs(theta)) + 8.0
-        inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
+            min_inset = 960.0 * math.tan(abs(theta)) + 8.0
+            inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
         bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
         v_alpha = 0.68 * intensity
         streak_count = config.CINEMATIC_SPEEDLINE_COUNT
@@ -367,25 +370,16 @@ def _draw_cinematic_overlay(p: Player) -> None:
         vignette.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
         vignette.opacify(1.0)
 
-    # 2. 사선 각도를 따라 화면 상·하단 경계를 스치는 스피드 라인 (종료 직전엔 리스폰 없이 화면 밖으로 휙 퇴장)
+    # 2. 사선 각도를 따라 화면 상·하단 경계를 스치는 스피드 라인 (퇴장 시 사선 바와 함께 위/아래로 밀려남)
     ux, uy = math.cos(theta), math.sin(theta)
     nx, ny = -uy, ux
     cx = config.CANVAS_WIDTH * 0.5
     H = float(config.CANVAS_HEIGHT)
-    no_wrap = is_dash_exit or (is_dash and (p.dash_timer <= dur * 0.30))
     for i in range(streak_count):
         side = 1.0 if (i % 2 == 0) else -1.0
         band_offset = 18.0 + ((i * 37) % 110)
         line_len = (160.0 + ((i * 73) % 240)) if (is_dash or is_dash_exit) else (90.0 + ((i * 53) % 130))
-        if no_wrap:
-            # 돌진 후반·종료 직후엔 새로 감아 돌리지 않고 그대로 화면 밖(+1300px 이상)으로 날려 보냄
-            base_phase = ((dur * 0.70 * streak_speed + i * 313.0) % 2600.0) - 1300.0
-            extra_dt = max(0.0, elapsed - dur * 0.70) if is_dash else (max(0.0, _dash_exit_elapsed - dur * 0.70) + (0.12 - _dash_exit_timer) * 1.4)
-            travel = base_phase + extra_dt * streak_speed
-            if travel > 1350.0:
-                continue
-        else:
-            travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
+        travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
         base_y = (H - inset - band_offset) if side > 0 else (inset + band_offset)
         sx = cx + ux * travel
         sy = base_y + uy * travel
