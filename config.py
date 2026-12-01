@@ -100,7 +100,7 @@ CAMERA_KICK_STRENGTH: float = 16.0      # 돌진 방향 카메라 킥 반동 강
 CAMERA_KICK_DURATION: float = 0.14      # 카메라 킥 복귀 지속 시간 (초)
 
 # 캐릭터 스프라이트 잔상
-AFTERIMAGE_LIFETIME: float = 0.20       # 일섬 잔상 지속 시간 (scaled 초)
+AFTERIMAGE_LIFETIME: float = 0.13       # 일섬 잔상 지속 시간 (scaled 초)
 AFTERIMAGE_SPAWN_INTERVAL: float = 0.008 # 일섬 잔상 생성 간격 (초반 급발진 구간 촘촘한 잔상)
 AFTERIMAGE_MAX_ALPHA: float = 0.65      # 일섬 잔상 초기 투명도 (0.0~1.0)
 

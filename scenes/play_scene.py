@@ -25,6 +25,9 @@ trajectory_guide: TrajectoryGuide | None = None
 obstacles: list[Obstacle] = []
 enemies: list[Enemy] = []
 show_trajectory: bool = False
+_dash_exit_timer: float = 0.0
+_dash_exit_theta: float = 0.08
+_dash_exit_elapsed: float = 0.0
 
 
 def init() -> None:
@@ -162,6 +165,15 @@ def handle_events() -> None:
 
 def update(scaled_dt: float, unscaled_dt: float) -> None:
     """월드 엔티티 상태 갱신 및 충돌 처리"""
+    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed
+    if player is not None and player.state == STATE_DASH:
+        _dash_exit_timer = 0.12
+        _dash_exit_theta = _compute_cinematic_slant(player.dash_dir_x, player.dash_dir_y)
+        _dash_exit_elapsed = max(0.0, player.dash_duration - player.dash_timer)
+    elif _dash_exit_timer > 0.0:
+        _dash_exit_timer = max(0.0, _dash_exit_timer - unscaled_dt)
+        _dash_exit_elapsed += unscaled_dt
+
     # 1. 모든 엔티티 위치 및 상태 갱신
     game_world.update(scaled_dt, unscaled_dt)
 
@@ -306,23 +318,31 @@ def _draw_cinematic_overlay(p: Player) -> None:
     """불릿타임 & 일섬 돌진 시 시야를 가리지 않는 반투명 사선 레터박스 + 스피드 라인 연출"""
     is_dash = (p.state == STATE_DASH)
     is_bt = (p.state == STATE_BULLET_TIME)
-    if not (is_dash or is_bt):
+    is_dash_exit = (not is_dash and not is_bt and _dash_exit_timer > 0.0)
+    if not (is_dash or is_bt or is_dash_exit):
         return
 
-    if is_dash:
+    if is_dash or is_dash_exit:
         dur = max(1e-5, p.dash_duration)
-        elapsed = max(0.0, dur - p.dash_timer)
-        snap = min(1.0, (elapsed / dur) * 5.0)
-        fade_out = 1.0 if p.dash_timer > dur * 0.2 else max(0.25, p.dash_timer / (dur * 0.2))
-        intensity = snap * fade_out
-        theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
+        if is_dash_exit:
+            exit_prog = 1.0 - max(0.0, min(1.0, _dash_exit_timer / 0.12))
+            elapsed = _dash_exit_elapsed
+            intensity = max(0.0, 1.0 - exit_prog) * 0.25
+            theta = _dash_exit_theta
+            streak_speed = 14000.0
+        else:
+            elapsed = max(0.0, dur - p.dash_timer)
+            snap = min(1.0, (elapsed / dur) * 5.0)
+            fade_out = 1.0 if p.dash_timer > dur * 0.2 else max(0.25, p.dash_timer / (dur * 0.2))
+            intensity = snap * fade_out
+            theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
+            streak_speed = 14000.0
         # 얇은 쪽 끝도 최소 8px 이상 화면 안에 걸치도록 중앙 여백 보장
         min_inset = 960.0 * math.tan(abs(theta)) + 8.0
         inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
         bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
         v_alpha = 0.68 * intensity
         streak_count = config.CINEMATIC_SPEEDLINE_COUNT
-        streak_speed = 14000.0
     else:
         if p.bullet_time_duration <= 0.0:
             return
@@ -347,27 +367,36 @@ def _draw_cinematic_overlay(p: Player) -> None:
         vignette.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
         vignette.opacify(1.0)
 
-    # 2. 사선 각도를 따라 화면 상·하단 경계를 스치는 스피드 라인
+    # 2. 사선 각도를 따라 화면 상·하단 경계를 스치는 스피드 라인 (종료 직전엔 리스폰 없이 화면 밖으로 휙 퇴장)
     ux, uy = math.cos(theta), math.sin(theta)
     nx, ny = -uy, ux
     cx = config.CANVAS_WIDTH * 0.5
     H = float(config.CANVAS_HEIGHT)
+    no_wrap = is_dash_exit or (is_dash and (p.dash_timer <= dur * 0.30))
     for i in range(streak_count):
         side = 1.0 if (i % 2 == 0) else -1.0
         band_offset = 18.0 + ((i * 37) % 110)
-        line_len = (160.0 + ((i * 73) % 240)) if is_dash else (90.0 + ((i * 53) % 130))
-        travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
+        line_len = (160.0 + ((i * 73) % 240)) if (is_dash or is_dash_exit) else (90.0 + ((i * 53) % 130))
+        if no_wrap:
+            # 돌진 후반·종료 직후엔 새로 감아 돌리지 않고 그대로 화면 밖(+1300px 이상)으로 날려 보냄
+            base_phase = ((dur * 0.70 * streak_speed + i * 313.0) % 2600.0) - 1300.0
+            extra_dt = max(0.0, elapsed - dur * 0.70) if is_dash else (max(0.0, _dash_exit_elapsed - dur * 0.70) + (0.12 - _dash_exit_timer) * 1.4)
+            travel = base_phase + extra_dt * streak_speed
+            if travel > 1350.0:
+                continue
+        else:
+            travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
         base_y = (H - inset - band_offset) if side > 0 else (inset + band_offset)
         sx = cx + ux * travel
         sy = base_y + uy * travel
         ex = sx + ux * line_len
         ey = sy + uy * line_len
-        if is_dash and i % 3 == 0:
+        if (is_dash or is_dash_exit) and i % 3 == 0:
             lr, lg, lb = 230, 255, 255
         else:
             lr, lg, lb = 40, 225, 255
         pico2d.draw_line(int(sx), int(sy), int(ex), int(ey), r=lr, g=lg, b=lb)
-        if is_dash:
+        if is_dash or is_dash_exit:
             pico2d.draw_line(int(sx + nx), int(sy + ny), int(ex + nx), int(ey + ny), r=lr, g=lg, b=lb)
 
     # 3. 반투명 사선 검은 시네마틱 프레임 (상단/하단 회전 바 + 청록 림라인)
@@ -417,8 +446,8 @@ def draw() -> None:
     if player is not None:
         _draw_player_hud(player)
 
-    # 3. 불릿타임 & 일섬 돌진 시 림버스풍 사선 시네마틱 오버레이 렌더링
-    if player and getattr(player, 'state', None) in (STATE_BULLET_TIME, STATE_DASH):
+    # 3. 불릿타임 & 일섬 돌진 시 림버스풍 사선 시네마틱 오버레이 렌더링 (종료 직후 스피드라인 퇴장 포함)
+    if player and (getattr(player, 'state', None) in (STATE_BULLET_TIME, STATE_DASH) or _dash_exit_timer > 0.0):
         _draw_cinematic_overlay(player)
 
     pico2d.update_canvas()
