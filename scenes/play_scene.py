@@ -18,6 +18,7 @@ from sdl2 import (
     SDLK_ESCAPE,
     SDLK_F11,
     SDLK_F1,
+    SDLK_F2,
     SDLK_RETURN,
     SDLK_SPACE,
     SDLK_UP,
@@ -325,7 +326,11 @@ def handle_events() -> None:
                 continue
             elif event.key == SDLK_F1:
                 restart(current_stage_index)
-                continue
+                return
+            elif event.key == SDLK_F2:
+                next_idx = (current_stage_index + 1) % max(1, len(_load_stages_data()))
+                restart(next_idx)
+                return
             elif event.key == SDLK_ESCAPE:
                 if stage_state in ('GAME_OVER', 'ALL_CLEAR'):
                     _returning_to_title = 0.22
