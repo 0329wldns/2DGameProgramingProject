@@ -170,17 +170,17 @@ def init(stage_index: int | None = None) -> None:
     # 시스템 기본 커서를 숨기고 인게임 크로스헤어로 대체
     pico2d.hide_cursor()
 
-    # 인게임 커스텀 조준선 생성 (UI 레이어 등록)
-    cursor = Cursor(x=960.0, y=540.0)
-    game_world.add_object(cursor, game_world.LAYER_UI)
-
-    # 수리검 투척 및 반사 궤적 가이드 생성
-    trajectory_guide = TrajectoryGuide(max_bounces=config.SHURIKEN_MAX_BOUNCE)
-
     # 플레이어 생성 (stage_cfg['player_spawn'] 기준)
     spawn_pos = stage_cfg.get('player_spawn', [300.0, 540.0])
     player = Player(x=float(spawn_pos[0]), y=float(spawn_pos[1]))
     game_world.add_object(player, game_world.LAYER_PLAYER)
+
+    # 인게임 커스텀 조준선 생성 (탄창 일체형 Tri-Arc 커서, UI 레이어 등록)
+    cursor = Cursor(x=960.0, y=540.0, player=player)
+    game_world.add_object(cursor, game_world.LAYER_UI)
+
+    # 수리검 투척 및 반사 궤적 가이드 생성
+    trajectory_guide = TrajectoryGuide(max_bounces=config.SHURIKEN_MAX_BOUNCE)
 
     for p_cfg in stage_cfg.get('pillars', []):
         obs = Obstacle(
@@ -630,27 +630,6 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                     stage_state = 'ALL_CLEAR'
 
 
-def _draw_player_hud(p: Player) -> None:
-    """좌상단 혼령 쿠나이 탄창 HUD (1피격 즉사 규칙에 따라 체력바 제거)"""
-    kunai_on = image_manager.get_image('hud_kunai_on')
-    kunai_off = image_manager.get_image('hud_kunai_off')
-    if kunai_on is None or kunai_off is None:
-        return
-
-    slot_gap = 28
-    pad_x = 18
-    total_w = p.max_ammo * slot_gap + pad_x * 2
-    left = 28
-    cy = config.CANVAS_HEIGHT - 38
-    pico2d.draw_rectangle(left, cy - 22, left + total_w, cy + 22, r=14, g=16, b=26, filled=True)
-    pico2d.draw_rectangle(left, cy - 22, left + total_w, cy + 22, r=0, g=220, b=245, filled=False)
-
-    start_kx = left + pad_x + slot_gap // 2
-    for i in range(p.max_ammo):
-        icon = kunai_on if i < p.current_ammo else kunai_off
-        icon.draw(start_kx + i * slot_gap, cy, 18, 30)
-
-
 def _compute_cinematic_slant(dx: float, dy: float) -> float:
     """대시 방향에 맞춰 화면 양 끝까지 끊기지 않는 사선 기울기(±2.5°~±3.7°) 계산"""
     if math.hypot(dx, dy) < 1e-4:
@@ -982,10 +961,6 @@ def draw() -> None:
         game_world.render()
     finally:
         _shift_world_objects(-ox, -oy)
-
-    # 2-1. 좌상단 세피리아풍 체력바 & 탄창 HUD 렌더링
-    if player is not None:
-        _draw_player_hud(player)
 
     # 3. 불릿타임 & 일섬 돌진 시 림버스풍 사선 시네마틱 오버레이 렌더링 (종료 직후 스피드라인 퇴장 포함)
     if player and (getattr(player, 'state', None) in (STATE_BULLET_TIME, STATE_DASH) or _dash_exit_timer > 0.0):
