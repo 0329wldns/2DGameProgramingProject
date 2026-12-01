@@ -175,10 +175,41 @@ class Obstacle:
             for sy in range(b + 64, t - 16, 64):
                 pico2d.draw_line(l + 3, sy, r - 3, sy, r=32, g=36, b=48)
 
+    def _draw_door(self) -> None:
+        """잠긴 신사 출입문 렌더링 (철제 프레임 + 목재 문짝 + 중앙 봉인)"""
+        l = int(self.left)
+        b = int(self.bottom)
+        r = int(self.right)
+        t = int(self.top)
+        cx = (l + r) // 2
+        cy = (b + t) // 2
+
+        # 외곽선 및 어두운 철제 문틀
+        pico2d.draw_rectangle(l, b, r, t, r=14, g=14, b=22, filled=True)
+        pico2d.draw_rectangle(l + 3, b + 3, r - 3, t - 3, r=78, g=50, b=42, filled=True)
+        pico2d.draw_rectangle(l + 5, b + 5, r - 5, t - 5, r=56, g=34, b=30, filled=True)
+
+        # 문짝 중앙 분할선 및 살대
+        if (r - l) >= (t - b):
+            pico2d.draw_line(cx, b + 3, cx, t - 3, r=24, g=18, b=22)
+            for sx in range(l + 28, r - 18, 28):
+                pico2d.draw_line(sx, b + 4, sx, t - 4, r=40, g=24, b=24)
+        else:
+            pico2d.draw_line(l + 3, cy, r - 3, cy, r=24, g=18, b=22)
+            for sy in range(b + 28, t - 18, 28):
+                pico2d.draw_line(l + 4, sy, r - 4, sy, r=40, g=24, b=24)
+
+        # 중앙 붉은 잠금 인장
+        pico2d.draw_rectangle(cx - 6, cy - 6, cx + 6, cy + 6, r=210, g=55, b=75, filled=True)
+        pico2d.draw_rectangle(cx - 6, cy - 6, cx + 6, cy + 6, r=255, g=140, b=150, filled=False)
+
     def draw(self) -> None:
-        """장애물 렌더링 (wall: 연속 석조 벽체 / pillar: 도트 밀도 일치 석조 기둥)"""
+        """장애물 렌더링 (wall: 연속 석조 벽체 / door: 잠긴 출입문 / pillar: 석조 기둥)"""
         if self.kind == 'wall':
             self._draw_wall()
+            return
+        if self.kind == 'door':
+            self._draw_door()
             return
 
         pillar_key = 'obstacle_pillar_v' if self.height > self.width else 'obstacle_pillar_h'

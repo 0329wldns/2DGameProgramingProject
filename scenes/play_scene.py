@@ -55,6 +55,7 @@ _stages_data: list[dict[str, Any]] = []
 current_stage_index: int = 0
 stage_state: str = 'PLAYING'
 _stage_exit: dict[str, Any] | None = None
+_exit_door: Obstacle | None = None
 _clear_toast_timer: float = 0.0
 _exiting_timer: float = -1.0
 _stage_elapsed: float = 0.0
@@ -107,7 +108,7 @@ def _ensure_fonts() -> None:
 
 def init(stage_index: int | None = None) -> None:
     """씬 초기화: 리소스 로드 및 현재 스테이지(stages.json) 엔티티 배치"""
-    global player, cursor, trajectory_guide, current_stage_index, stage_state, _stage_exit
+    global player, cursor, trajectory_guide, current_stage_index, stage_state, _stage_exit, _exit_door
     global _clear_toast_timer, _exiting_timer, _stage_elapsed, _total_clear_time
     global _fade_in_timer, _death_overlay_timer, _is_paused, _pause_idx, _returning_to_title
     global _dash_exit_timer, _dash_visual_time, _was_dashing, _prev_dash_timer
@@ -133,6 +134,7 @@ def init(stage_index: int | None = None) -> None:
 
     stage_cfg = stages[current_stage_index] if stages else {}
     _stage_exit = stage_cfg.get('exit')
+    _exit_door = None
     stage_state = 'PLAYING'
     _clear_toast_timer = 0.0
     _exiting_timer = -1.0
@@ -172,6 +174,19 @@ def init(stage_index: int | None = None) -> None:
         )
         obstacles.append(obs)
         game_world.add_object(obs, game_world.LAYER_OBSTACLE)
+
+    if _stage_exit is not None:
+        side = _stage_exit.get('side', 'right')
+        dw, dh = (36.0, 180.0) if side in ('left', 'right') else (180.0, 36.0)
+        _exit_door = Obstacle(
+            x=float(_stage_exit['x']),
+            y=float(_stage_exit['y']),
+            width=dw,
+            height=dh,
+            kind='door',
+        )
+        obstacles.append(_exit_door)
+        game_world.add_object(_exit_door, game_world.LAYER_OBSTACLE)
 
     for e_cfg in stage_cfg.get('enemies', []):
         enemy_cls = _ENEMY_CLASSES.get(e_cfg.get('type', ''), Chaser)
@@ -508,6 +523,10 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
             if _stage_exit is not None and current_stage_index + 1 < len(stages):
                 stage_state = 'EXIT_OPEN'
                 _clear_toast_timer = 2.2
+                if _exit_door is not None:
+                    if _exit_door in obstacles:
+                        obstacles.remove(_exit_door)
+                    game_world.remove_object(_exit_door)
             else:
                 stage_state = 'ALL_CLEAR'
 
@@ -714,46 +733,42 @@ def _draw_pause_menu() -> None:
 
 
 def _draw_exit_gate(ox: int = 0, oy: int = 0) -> None:
-    """다음 스테이지로 걸어 들어가는 출구 문(봉인/개방) 및 GO 화살표 렌더링"""
-    if _stage_exit is None:
+    """출구 개방 시 열린 문틀(미닫이 문짝) 및 GO 화살표 렌더링 (봉인 중에는 _exit_door가 물리 문짝 담당)"""
+    if _stage_exit is None or stage_state not in ('EXIT_OPEN', 'EXITING'):
         return
     ex = int(_stage_exit['x']) + ox
     ey = int(_stage_exit['y']) + oy
     side = _stage_exit.get('side', 'right')
-    is_open = stage_state in ('EXIT_OPEN', 'EXITING')
 
+    # 열린 문틀(목재 문지방 + 양옆으로 젖혀진 미닫이 문짝)
     if side in ('right', 'left'):
-        gw, gh = 26, 76
+        pico2d.draw_rectangle(ex - 16, ey - 88, ex + 16, ey + 88, r=36, g=28, b=34, filled=True)
+        pico2d.draw_rectangle(ex - 16, ey - 88, ex + 16, ey + 88, r=90, g=235, b=245, filled=False)
+        # 양옆으로 열린 문짝
+        pico2d.draw_rectangle(ex - 14, ey + 70, ex + 14, ey + 92, r=78, g=50, b=42, filled=True)
+        pico2d.draw_rectangle(ex - 14, ey - 92, ex + 14, ey - 70, r=78, g=50, b=42, filled=True)
     else:
-        gw, gh = 76, 26
+        pico2d.draw_rectangle(ex - 88, ey - 16, ex + 88, ey + 16, r=36, g=28, b=34, filled=True)
+        pico2d.draw_rectangle(ex - 88, ey - 16, ex + 88, ey + 16, r=90, g=235, b=245, filled=False)
+        pico2d.draw_rectangle(ex - 92, ey - 14, ex - 70, ey + 14, r=78, g=50, b=42, filled=True)
+        pico2d.draw_rectangle(ex + 70, ey - 14, ex + 92, ey + 14, r=78, g=50, b=42, filled=True)
 
-    if is_open:
-        pulse = 0.5 + 0.5 * math.sin(_stage_elapsed * 6.0 + _clear_toast_timer * 6.0)
-        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=18, g=75, b=95, filled=True)
-        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=90, g=250, b=255, filled=False)
-        inner = int(8 + 6 * pulse)
-        pico2d.draw_rectangle(ex - gw + inner, ey - gh + inner, ex + gw - inner, ey + gh - inner, r=180, g=255, b=255, filled=False)
-        # 출구 방향 안내 화살표 (GO ->)
-        arrow_off = int(math.sin(_stage_elapsed * 7.0) * 10.0)
-        if side == 'right':
-            ax, ay = ex - 68 + arrow_off, ey
-            pico2d.draw_line(ax - 18, ay, ax + 14, ay, r=120, g=255, b=255)
-            pico2d.draw_line(ax + 2, ay + 12, ax + 14, ay, r=120, g=255, b=255)
-            pico2d.draw_line(ax + 2, ay - 12, ax + 14, ay, r=120, g=255, b=255)
-            if _font_hud is not None:
-                _font_hud.draw(ax - 54, ay + 28, 'GO ->', (140, 255, 255))
-        elif side == 'top':
-            ax, ay = ex, ey - 68 + arrow_off
-            pico2d.draw_line(ax, ay - 18, ax, ay + 14, r=120, g=255, b=255)
-            pico2d.draw_line(ax - 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
-            pico2d.draw_line(ax + 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
-            if _font_hud is not None:
-                _font_hud.draw(ax - 22, ay - 36, 'GO', (140, 255, 255))
-    else:
-        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=24, g=20, b=30, filled=True)
-        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=110, g=70, b=85, filled=False)
-        pico2d.draw_line(ex - gw, ey - gh, ex + gw, ey + gh, r=120, g=65, b=80)
-        pico2d.draw_line(ex - gw, ey + gh, ex + gw, ey - gh, r=120, g=65, b=80)
+    # 출구 방향 안내 화살표 (GO ->)
+    arrow_off = int(math.sin(_stage_elapsed * 7.0) * 10.0)
+    if side == 'right':
+        ax, ay = ex - 68 + arrow_off, ey
+        pico2d.draw_line(ax - 18, ay, ax + 14, ay, r=120, g=255, b=255)
+        pico2d.draw_line(ax + 2, ay + 12, ax + 14, ay, r=120, g=255, b=255)
+        pico2d.draw_line(ax + 2, ay - 12, ax + 14, ay, r=120, g=255, b=255)
+        if _font_hud is not None:
+            _font_hud.draw(ax - 54, ay + 28, 'GO ->', (140, 255, 255))
+    elif side == 'top':
+        ax, ay = ex, ey - 68 + arrow_off
+        pico2d.draw_line(ax, ay - 18, ax, ay + 14, r=120, g=255, b=255)
+        pico2d.draw_line(ax - 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
+        pico2d.draw_line(ax + 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
+        if _font_hud is not None:
+            _font_hud.draw(ax - 22, ay - 36, 'GO', (140, 255, 255))
 
 
 def _draw_stage_ui() -> None:
