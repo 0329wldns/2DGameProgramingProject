@@ -2,100 +2,108 @@
   "stages": [
     {
       "stage_id": 1,
-      "name": "1. 입문: 반사의 문",
-      "player_spawn": [170, 540],
+      "name": "1. 입문: 신사 현관과 회랑",
+      "player_spawn": [160, 540],
       "exit": {"x": 1865, "y": 540, "side": "right"},
       "pillars": [
-        {"x": 640, "y": 720, "width": 114, "height": 238},
-        {"x": 640, "y": 360, "width": 114, "height": 238},
-        {"x": 1120, "y": 820, "width": 180, "height": 80},
-        {"x": 1120, "y": 260, "width": 180, "height": 80}
+        {"x": 620, "y": 961, "width": 114, "height": 238},
+        {"x": 620, "y": 119, "width": 114, "height": 238},
+        {"x": 960, "y": 540, "width": 180, "height": 80},
+        {"x": 1340, "y": 961, "width": 114, "height": 238},
+        {"x": 1340, "y": 119, "width": 114, "height": 238}
       ],
       "enemies": [
-        {"type": "Chaser", "x": 860, "y": 540, "dir": [-1, 0]},
-        {"type": "Chaser", "x": 1180, "y": 680, "dir": [-1, -0.2]},
-        {"type": "Shielder", "x": 1460, "y": 540, "dir": [-1, 0]}
+        {"type": "Chaser", "x": 860, "y": 720, "dir": [-1, -0.2]},
+        {"type": "Chaser", "x": 860, "y": 360, "dir": [-1, 0.2]},
+        {"type": "Shielder", "x": 1560, "y": 540, "dir": [-1, 0]}
       ]
     },
     {
       "stage_id": 2,
-      "name": "2. 엄폐: 붉은 사선",
-      "player_spawn": [170, 540],
-      "exit": {"x": 960, "y": 1025, "side": "top"},
+      "name": "2. 엄폐: 붉은 회랑",
+      "player_spawn": [160, 540],
+      "exit": {"x": 1520, "y": 1025, "side": "top"},
       "pillars": [
-        {"x": 580, "y": 660, "width": 114, "height": 238},
-        {"x": 580, "y": 260, "width": 114, "height": 238},
-        {"x": 1060, "y": 540, "width": 180, "height": 80},
-        {"x": 1340, "y": 760, "width": 114, "height": 238}
+        {"x": 560, "y": 961, "width": 114, "height": 238},
+        {"x": 560, "y": 119, "width": 114, "height": 238},
+        {"x": 1020, "y": 680, "width": 180, "height": 80},
+        {"x": 1020, "y": 400, "width": 180, "height": 80},
+        {"x": 1460, "y": 500, "width": 114, "height": 238},
+        {"x": 1460, "y": 119, "width": 114, "height": 238}
       ],
       "enemies": [
-        {"type": "Chaser", "x": 860, "y": 760, "dir": [-1, -0.2]},
-        {"type": "Chaser", "x": 860, "y": 320, "dir": [-1, 0.2]},
-        {"type": "Sniper", "x": 1640, "y": 840, "dir": [-1, -0.2]},
-        {"type": "Sniper", "x": 1640, "y": 240, "dir": [-1, 0.2]}
+        {"type": "Chaser", "x": 820, "y": 820, "dir": [-1, -0.2]},
+        {"type": "Chaser", "x": 820, "y": 260, "dir": [-1, 0.2]},
+        {"type": "Sniper", "x": 1720, "y": 840, "dir": [-1, -0.2]},
+        {"type": "Sniper", "x": 1720, "y": 240, "dir": [-1, 0.2]}
       ]
     },
     {
       "stage_id": 3,
-      "name": "3. 교차각: 쌍방패의 회랑",
-      "player_spawn": [960, 120],
+      "name": "3. 교차각: 쌍방패의 내실",
+      "player_spawn": [960, 110],
       "exit": {"x": 1865, "y": 540, "side": "right"},
       "pillars": [
-        {"x": 620, "y": 540, "width": 180, "height": 80},
-        {"x": 1300, "y": 540, "width": 180, "height": 80},
-        {"x": 960, "y": 760, "width": 114, "height": 238},
-        {"x": 1520, "y": 280, "width": 114, "height": 238}
+        {"x": 340, "y": 400, "width": 180, "height": 80},
+        {"x": 720, "y": 400, "width": 180, "height": 80},
+        {"x": 1200, "y": 400, "width": 180, "height": 80},
+        {"x": 1580, "y": 400, "width": 180, "height": 80},
+        {"x": 960, "y": 961, "width": 114, "height": 238}
       ],
       "enemies": [
-        {"type": "Chaser", "x": 640, "y": 340, "dir": [0.4, -1]},
-        {"type": "Chaser", "x": 1280, "y": 340, "dir": [-0.4, -1]},
-        {"type": "Shielder", "x": 760, "y": 760, "dir": [0, -1]},
-        {"type": "Shielder", "x": 1160, "y": 760, "dir": [0, -1]},
-        {"type": "Sniper", "x": 1680, "y": 820, "dir": [-1, -0.3]}
+        {"type": "Chaser", "x": 530, "y": 580, "dir": [0.3, -1]},
+        {"type": "Chaser", "x": 1390, "y": 580, "dir": [-0.3, -1]},
+        {"type": "Shielder", "x": 720, "y": 780, "dir": [0, -1]},
+        {"type": "Shielder", "x": 1200, "y": 780, "dir": [0, -1]},
+        {"type": "Sniper", "x": 1720, "y": 840, "dir": [-1, -0.3]}
       ]
     },
     {
       "stage_id": 4,
-      "name": "4. 포위: 사면초가",
-      "player_spawn": [190, 220],
-      "exit": {"x": 1700, "y": 1025, "side": "top"},
+      "name": "4. 포위: 4분할 성소",
+      "player_spawn": [180, 180],
+      "exit": {"x": 1720, "y": 1025, "side": "top"},
       "pillars": [
-        {"x": 540, "y": 340, "width": 114, "height": 238},
-        {"x": 540, "y": 780, "width": 180, "height": 80},
-        {"x": 1060, "y": 540, "width": 180, "height": 80},
-        {"x": 1380, "y": 300, "width": 114, "height": 238},
-        {"x": 1380, "y": 740, "width": 114, "height": 238}
+        {"x": 960, "y": 961, "width": 114, "height": 238},
+        {"x": 960, "y": 540, "width": 114, "height": 238},
+        {"x": 960, "y": 119, "width": 114, "height": 238},
+        {"x": 240, "y": 540, "width": 180, "height": 80},
+        {"x": 600, "y": 540, "width": 180, "height": 80},
+        {"x": 1320, "y": 540, "width": 180, "height": 80},
+        {"x": 1680, "y": 540, "width": 180, "height": 80}
       ],
       "enemies": [
-        {"type": "Chaser", "x": 420, "y": 620, "dir": [-0.4, -1]},
-        {"type": "Chaser", "x": 880, "y": 320, "dir": [-1, 0]},
-        {"type": "Shielder", "x": 860, "y": 780, "dir": [-1, -0.2]},
-        {"type": "Shielder", "x": 1560, "y": 540, "dir": [-1, 0]},
-        {"type": "Sniper", "x": 260, "y": 900, "dir": [0.2, -1]},
-        {"type": "Sniper", "x": 1720, "y": 240, "dir": [-1, 0.2]}
+        {"type": "Sniper", "x": 220, "y": 880, "dir": [0.2, -1]},
+        {"type": "Shielder", "x": 520, "y": 820, "dir": [-0.4, -1]},
+        {"type": "Chaser", "x": 1240, "y": 260, "dir": [-1, 0]},
+        {"type": "Sniper", "x": 1720, "y": 220, "dir": [-1, 0.2]},
+        {"type": "Chaser", "x": 1260, "y": 820, "dir": [-0.5, -0.5]},
+        {"type": "Shielder", "x": 1620, "y": 760, "dir": [-0.5, -0.5]}
       ]
     },
     {
       "stage_id": 5,
       "name": "5. 결전: 심연의 성소",
-      "player_spawn": [170, 540],
+      "player_spawn": [160, 540],
       "exit": null,
       "pillars": [
-        {"x": 560, "y": 740, "width": 114, "height": 238},
-        {"x": 560, "y": 340, "width": 114, "height": 238},
-        {"x": 1020, "y": 820, "width": 180, "height": 80},
-        {"x": 1020, "y": 260, "width": 180, "height": 80},
-        {"x": 1360, "y": 540, "width": 114, "height": 238}
+        {"x": 520, "y": 961, "width": 114, "height": 238},
+        {"x": 520, "y": 540, "width": 114, "height": 238},
+        {"x": 520, "y": 119, "width": 114, "height": 238},
+        {"x": 960, "y": 740, "width": 180, "height": 80},
+        {"x": 960, "y": 340, "width": 180, "height": 80},
+        {"x": 1400, "y": 961, "width": 114, "height": 238},
+        {"x": 1400, "y": 119, "width": 114, "height": 238}
       ],
       "enemies": [
-        {"type": "Chaser", "x": 820, "y": 720, "dir": [-1, -0.2]},
-        {"type": "Chaser", "x": 820, "y": 360, "dir": [-1, 0.2]},
-        {"type": "Chaser", "x": 1120, "y": 540, "dir": [-1, 0]},
-        {"type": "Shielder", "x": 1000, "y": 680, "dir": [-1, 0]},
-        {"type": "Shielder", "x": 1000, "y": 400, "dir": [-1, 0]},
-        {"type": "Sniper", "x": 1680, "y": 840, "dir": [-1, -0.2]},
-        {"type": "Sniper", "x": 1680, "y": 540, "dir": [-1, 0]},
-        {"type": "Sniper", "x": 1680, "y": 240, "dir": [-1, 0.2]}
+        {"type": "Chaser", "x": 760, "y": 740, "dir": [-1, -0.2]},
+        {"type": "Chaser", "x": 760, "y": 340, "dir": [-1, 0.2]},
+        {"type": "Chaser", "x": 1180, "y": 540, "dir": [-1, 0]},
+        {"type": "Shielder", "x": 1120, "y": 720, "dir": [-1, 0]},
+        {"type": "Shielder", "x": 1120, "y": 360, "dir": [-1, 0]},
+        {"type": "Sniper", "x": 1720, "y": 860, "dir": [-1, -0.2]},
+        {"type": "Sniper", "x": 1720, "y": 540, "dir": [-1, 0]},
+        {"type": "Sniper", "x": 1720, "y": 220, "dir": [-1, 0.2]}
       ]
     }
   ]
