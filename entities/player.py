@@ -290,6 +290,25 @@ class Player:
         self.afterimage_spawn_timer = 0.0
         game_framework.set_time_scale(config.BULLET_TIME_FAST_SCALE)
 
+    def _move_with_obstacles(self, dx: float, dy: float) -> None:
+        """
+        고속 이동(돌진/구르기) 시 얇은 벽(36px)을 뚫고 지나가는 터널링(Tunneling)을 방지하기 위해
+        12px 이하 서브스텝으로 나누어 이동하며 매 스텝 장애물 충돌을 보정합니다.
+        """
+        total = math.hypot(dx, dy)
+        if total <= 1e-6:
+            return
+        steps = max(1, int(math.ceil(total / 12.0)))
+        sx = dx / steps
+        sy = dy / steps
+        obstacles = game_world.world[game_world.LAYER_OBSTACLE]
+        for _ in range(steps):
+            self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x + sx))
+            self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y + sy))
+            for obs in obstacles:
+                if hasattr(obs, 'resolve_entity_collision'):
+                    obs.resolve_entity_collision(self)
+
     def update_dash(self, dt: float) -> None:
         prev_x = self.x
         prev_y = self.y
@@ -306,11 +325,8 @@ class Player:
         # 초반 폭발적 가속 -> 후반 감속 (config 기반)
         speed_mult = config.PLAYER_DASH_BURST_START + (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
         self.dash_timer -= dt
-        self.x += self.dash_dir_x * self.dash_speed * speed_mult * move_dt
-        self.y += self.dash_dir_y * self.dash_speed * speed_mult * move_dt
-
-        self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
-        self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
+        step_dist = self.dash_speed * speed_mult * move_dt
+        self._move_with_obstacles(self.dash_dir_x * step_dist, self.dash_dir_y * step_dist)
 
         # 이동 중 캐릭터 스프라이트 잔상 생성 (주기적 샘플링)
         self.afterimage_spawn_timer += dt
