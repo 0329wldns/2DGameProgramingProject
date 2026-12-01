@@ -54,7 +54,9 @@ enemies: list[Enemy] = []
 _stages_data: list[dict[str, Any]] = []
 current_stage_index: int = 0
 stage_state: str = 'PLAYING'
-_stage_transition_timer: float = 0.0
+_stage_exit: dict[str, Any] | None = None
+_clear_toast_timer: float = 0.0
+_exiting_timer: float = -1.0
 _stage_elapsed: float = 0.0
 _total_clear_time: float = 0.0
 _fade_in_timer: float = 0.30
@@ -105,8 +107,8 @@ def _ensure_fonts() -> None:
 
 def init(stage_index: int | None = None) -> None:
     """씬 초기화: 리소스 로드 및 현재 스테이지(stages.json) 엔티티 배치"""
-    global player, cursor, trajectory_guide, current_stage_index, stage_state
-    global _stage_transition_timer, _stage_elapsed, _total_clear_time
+    global player, cursor, trajectory_guide, current_stage_index, stage_state, _stage_exit
+    global _clear_toast_timer, _exiting_timer, _stage_elapsed, _total_clear_time
     global _fade_in_timer, _death_overlay_timer, _is_paused, _pause_idx, _returning_to_title
     global _dash_exit_timer, _dash_visual_time, _was_dashing, _prev_dash_timer
 
@@ -129,8 +131,11 @@ def init(stage_index: int | None = None) -> None:
     if current_stage_index == 0 and stage_index == 0:
         _total_clear_time = 0.0
 
+    stage_cfg = stages[current_stage_index] if stages else {}
+    _stage_exit = stage_cfg.get('exit')
     stage_state = 'PLAYING'
-    _stage_transition_timer = 0.0
+    _clear_toast_timer = 0.0
+    _exiting_timer = -1.0
     _stage_elapsed = 0.0
     _fade_in_timer = 0.30
     _death_overlay_timer = 0.0
@@ -152,7 +157,7 @@ def init(stage_index: int | None = None) -> None:
     # 수리검 투척 및 반사 궤적 가이드 생성
     trajectory_guide = TrajectoryGuide(max_bounces=config.SHURIKEN_MAX_BOUNCE)
 
-    stage_cfg = stages[current_stage_index] if stages else {}
+    # 플레이어 생성 (stage_cfg['player_spawn'] 기준)
     spawn_pos = stage_cfg.get('player_spawn', [300.0, 540.0])
     player = Player(x=float(spawn_pos[0]), y=float(spawn_pos[1]))
     game_world.add_object(player, game_world.LAYER_PLAYER)
@@ -269,7 +274,7 @@ def handle_events() -> None:
             elif event.key == SDLK_ESCAPE:
                 if stage_state in ('GAME_OVER', 'ALL_CLEAR'):
                     _returning_to_title = 0.22
-                elif stage_state == 'PLAYING':
+                elif stage_state in ('PLAYING', 'EXIT_OPEN'):
                     _toggle_pause()
                 continue
 
@@ -326,7 +331,7 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
     """월드 엔티티 상태 갱신, 충돌 처리 및 스테이지 진행 상태 판정"""
     global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign
     global _dash_streak_phase, _dash_visual_time, _was_dashing, _prev_dash_timer
-    global stage_state, _stage_transition_timer, _stage_elapsed, _total_clear_time
+    global stage_state, _clear_toast_timer, _exiting_timer, _stage_elapsed, _total_clear_time
     global _fade_in_timer, _death_overlay_timer, _returning_to_title
 
     if _returning_to_title >= 0.0:
@@ -344,14 +349,21 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
 
     if stage_state == 'PLAYING':
         _stage_elapsed += unscaled_dt
+    elif stage_state == 'EXIT_OPEN':
+        _clear_toast_timer = max(0.0, _clear_toast_timer - unscaled_dt)
+        if player is not None and _stage_exit is not None:
+            ex = float(_stage_exit['x'])
+            ey = float(_stage_exit['y'])
+            if math.hypot(player.x - ex, player.y - ey) <= 64.0:
+                stage_state = 'EXITING'
+                _exiting_timer = 0.28
+    elif stage_state == 'EXITING':
+        _exiting_timer -= unscaled_dt
+        if _exiting_timer <= 0.0:
+            restart(current_stage_index + 1)
+        return
     elif stage_state == 'GAME_OVER':
         _death_overlay_timer = min(0.35, _death_overlay_timer + unscaled_dt)
-
-    if stage_state == 'STAGE_CLEAR':
-        _stage_transition_timer -= unscaled_dt
-        if _stage_transition_timer <= 0.0:
-            restart(current_stage_index + 1)
-            return
     if player is not None and player.state == STATE_DASH:
         # 새 돌진 진입 또는 연쇄 재돌진(dash_timer 리셋)마다 가속 연출 타이머를 확실히 초기화
         if (not _was_dashing) or (player.dash_timer > _prev_dash_timer + 1e-5):
@@ -492,9 +504,9 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
             game_framework.set_time_scale(1.0)
             _total_clear_time += _stage_elapsed
             stages = _load_stages_data()
-            if current_stage_index + 1 < len(stages):
-                stage_state = 'STAGE_CLEAR'
-                _stage_transition_timer = 1.6
+            if _stage_exit is not None and current_stage_index + 1 < len(stages):
+                stage_state = 'EXIT_OPEN'
+                _clear_toast_timer = 2.2
             else:
                 stage_state = 'ALL_CLEAR'
 
@@ -700,6 +712,49 @@ def _draw_pause_menu() -> None:
             _font_sub.draw(l + 32, (b + t) // 2, text, color)
 
 
+def _draw_exit_gate(ox: int = 0, oy: int = 0) -> None:
+    """다음 스테이지로 걸어 들어가는 출구 문(봉인/개방) 및 GO 화살표 렌더링"""
+    if _stage_exit is None:
+        return
+    ex = int(_stage_exit['x']) + ox
+    ey = int(_stage_exit['y']) + oy
+    side = _stage_exit.get('side', 'right')
+    is_open = stage_state in ('EXIT_OPEN', 'EXITING')
+
+    if side in ('right', 'left'):
+        gw, gh = 26, 76
+    else:
+        gw, gh = 76, 26
+
+    if is_open:
+        pulse = 0.5 + 0.5 * math.sin(_stage_elapsed * 6.0 + _clear_toast_timer * 6.0)
+        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=18, g=75, b=95, filled=True)
+        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=90, g=250, b=255, filled=False)
+        inner = int(8 + 6 * pulse)
+        pico2d.draw_rectangle(ex - gw + inner, ey - gh + inner, ex + gw - inner, ey + gh - inner, r=180, g=255, b=255, filled=False)
+        # 출구 방향 안내 화살표 (GO ->)
+        arrow_off = int(math.sin(_stage_elapsed * 7.0) * 10.0)
+        if side == 'right':
+            ax, ay = ex - 68 + arrow_off, ey
+            pico2d.draw_line(ax - 18, ay, ax + 14, ay, r=120, g=255, b=255)
+            pico2d.draw_line(ax + 2, ay + 12, ax + 14, ay, r=120, g=255, b=255)
+            pico2d.draw_line(ax + 2, ay - 12, ax + 14, ay, r=120, g=255, b=255)
+            if _font_hud is not None:
+                _font_hud.draw(ax - 54, ay + 28, 'GO ->', (140, 255, 255))
+        elif side == 'top':
+            ax, ay = ex, ey - 68 + arrow_off
+            pico2d.draw_line(ax, ay - 18, ax, ay + 14, r=120, g=255, b=255)
+            pico2d.draw_line(ax - 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
+            pico2d.draw_line(ax + 12, ay + 2, ax, ay + 14, r=120, g=255, b=255)
+            if _font_hud is not None:
+                _font_hud.draw(ax - 22, ay - 36, 'GO', (140, 255, 255))
+    else:
+        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=24, g=20, b=30, filled=True)
+        pico2d.draw_rectangle(ex - gw, ey - gh, ex + gw, ey + gh, r=110, g=70, b=85, filled=False)
+        pico2d.draw_line(ex - gw, ey - gh, ex + gw, ey + gh, r=120, g=65, b=80)
+        pico2d.draw_line(ex - gw, ey + gh, ex + gw, ey - gh, r=120, g=65, b=80)
+
+
 def _draw_stage_ui() -> None:
     """상단 중앙 스테이지 진행도 및 클리어/게임오버 배너 렌더링"""
     stages = _load_stages_data()
@@ -715,24 +770,18 @@ def _draw_stage_ui() -> None:
     pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=14, g=16, b=26, filled=True)
     pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=0, g=220, b=245, filled=False)
     if _font_hud is not None:
+        status_txt = '출구 개방!' if stage_state == 'EXIT_OPEN' else f'적 {alive_count}'
         _font_hud.draw(
             cx - 210, top_y,
-            f'STAGE {stage_num} / {total}   |   적 {alive_count}   |   {_stage_elapsed:.1f}s',
-            (225, 250, 255),
+            f'STAGE {stage_num} / {total}   |   {status_txt}   |   {_stage_elapsed:.1f}s',
+            (120, 255, 255) if stage_state == 'EXIT_OPEN' else (225, 250, 255),
         )
 
-    if stage_state == 'STAGE_CLEAR':
-        bar = image_manager.get_image('cinema_bar')
-        if bar is not None:
-            bar.opacify(0.55)
-            bar.draw(cx, cy, config.CANVAS_WIDTH, 200)
-            bar.opacify(1.0)
-        pico2d.draw_line(0, cy + 100, config.CANVAS_WIDTH, cy + 100, r=0, g=240, b=255)
-        pico2d.draw_line(0, cy - 100, config.CANVAS_WIDTH, cy - 100, r=0, g=240, b=255)
-        if _font_banner is not None:
-            _font_banner.draw(cx - 185, cy + 28, 'STAGE CLEAR', (120, 250, 255))
+    if stage_state == 'EXIT_OPEN' and _clear_toast_timer > 0.0:
+        pico2d.draw_rectangle(cx - 280, top_y - 72, cx + 280, top_y - 28, r=10, g=20, b=30, filled=True)
+        pico2d.draw_rectangle(cx - 280, top_y - 72, cx + 280, top_y - 28, r=0, g=235, b=255, filled=False)
         if _font_sub is not None:
-            _font_sub.draw(cx - 190, cy - 40, f'클리어 타임 {_stage_elapsed:.2f}s  ·  다음 스테이지로...', (220, 240, 250))
+            _font_sub.draw(cx - 245, top_y - 50, f'STAGE CLEAR! ({_stage_elapsed:.2f}s)  ·  출구로 이동하세요', (140, 252, 255))
     elif stage_state == 'GAME_OVER':
         ink = image_manager.get_image('death_ink')
         fade_k = max(0.0, min(1.0, _death_overlay_timer / 0.35))
@@ -779,6 +828,9 @@ def draw() -> None:
     if bg is not None:
         bg.draw(config.CANVAS_WIDTH // 2 + ox, config.CANVAS_HEIGHT // 2 + oy, config.CANVAS_WIDTH + 120, config.CANVAS_HEIGHT + 120)
 
+    # 0-1. 출구 문(봉인/개방) 렌더링
+    _draw_exit_gate(ox, oy)
+
     # 1~2. 1차 조준선(항상 ON) 및 게임 월드 객체 렌더링 (카메라 오프셋 적용 후 즉시 원복)
     _shift_world_objects(ox, oy)
     try:
@@ -807,8 +859,8 @@ def draw() -> None:
     fade_alpha = 0.0
     if _returning_to_title >= 0.0:
         fade_alpha = max(0.0, min(1.0, 1.0 - _returning_to_title / 0.22))
-    elif stage_state == 'STAGE_CLEAR' and _stage_transition_timer < 0.35:
-        fade_alpha = max(0.0, min(1.0, 1.0 - _stage_transition_timer / 0.35))
+    elif stage_state == 'EXITING':
+        fade_alpha = max(0.0, min(1.0, 1.0 - _exiting_timer / 0.28))
     elif _fade_in_timer > 0.0:
         fade_alpha = max(0.0, min(1.0, _fade_in_timer / 0.30))
 
