@@ -7,6 +7,7 @@ PRD 3.1절 명세에 따른 상태 머신(FLYING, RETURNING, EMBEDDED) 및 반�
 import math
 from typing import Any
 import pico2d
+import game_framework
 import game_world
 import config
 import sound_manager
@@ -92,11 +93,12 @@ class Shuriken:
             self.y += (to_y / dist) * move_step
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
-        """수리검 상태에 따른 물리 업데이트 (불릿타임 중에도 실시간 표식 연계를 위해 unscaled_dt 기준)"""
+        """수리검 상태에 따른 물리 업데이트 (불릿타임 중에는 SHURIKEN_BULLET_TIME_MULT로 감속)"""
+        dt = unscaled_dt * config.SHURIKEN_BULLET_TIME_MULT if game_framework.get_time_scale() < 0.99 else unscaled_dt
         if self.state == STATE_FLYING:
-            self.update_flying(unscaled_dt)
+            self.update_flying(dt)
         elif self.state == STATE_RETURNING:
-            self.update_returning(unscaled_dt)
+            self.update_returning(dt)
         elif self.state == STATE_EMBEDDED:
             pass  # 적에게 귀속된 상태 (추후 적 update에서 관리)
 

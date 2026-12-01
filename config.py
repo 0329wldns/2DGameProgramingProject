@@ -35,7 +35,7 @@ PLAYER_DASH_SPEED: float = 3600.0       # 일섬 기본 이동 속도 (px/s, 불
 PLAYER_DASH_DISTANCE: float = 400.0     # 일섬 관통 고정 거리 (px)
 PLAYER_DASH_BURST_START: float = 2.10   # 돌진 초반 가속 배율 (강렬한 초반 급발진)
 PLAYER_DASH_BURST_END: float = 0.35     # 돌진 후반 감속 배율
-PLAYER_AIM_ASSIST_RADIUS: float = 160.0 # 스마트 에임 어시스트 자석 유도 반경 (px)
+PLAYER_AIM_ASSIST_RADIUS: float = 90.0  # 스마트 에임 어시스트 자석 유도 반경 (px)
 
 # ==========================================
 # 3. 혼령 수리검(Shuriken) 설정
@@ -45,6 +45,7 @@ SHURIKEN_FLY_SPEED: float = 2000.0      # 비행 속도 (px/s, 불릿타임 중�
 SHURIKEN_RETURN_SPEED: float = 1600.0   # 플레이어 추적 복귀 속도 (px/s)
 SHURIKEN_MAX_BOUNCE: int = 3            # 최대 반사 횟수 후 복귀
 SHURIKEN_HIT_DAMAGE: float = 10.0       # 수리검 기본 투사체 적중 피해 (표식 부여용)
+SHURIKEN_BULLET_TIME_MULT: float = 0.30 # 불릿타임 중 수리검 비행 시간 배율 (과도한 즉흥 연쇄 억제)
 
 # ==========================================
 # 4. 적(Enemy) 베이스 및 아키타입 설정
@@ -92,9 +93,11 @@ CHASER_ATTACK_DAMAGE: float = 15.0      # 근접 타격 피해량
 # ==========================================
 # 5. 불릿타임 설정
 # ==========================================
-BULLET_TIME_SCALE: float = 0.05          # 기본 불릿타임 감속 배율
+BULLET_TIME_SCALE: float = 0.18          # 기본 불릿타임 감속 배율 (적 압박 유지)
+BULLET_TIME_DURATION: float = 0.90       # 불릿타임 기본 지속 시간 (초)
+CHAIN_DASH_KILL_REWARD_TIME: float = 0.55 # 연쇄 처치 시 불릿타임 추가 충전 (초)
 BULLET_TIME_FAST_SCALE: float = 1.00     # 돌진 초반 급발진 구간 시간 배율 (100% 실시간 초고속 관통)
-BULLET_TIME_DEEP_SCALE: float = 0.05     # 돌진 후반 슬로우 관성 구간 배율 (5% -> 투척 여유)
+BULLET_TIME_DEEP_SCALE: float = 0.12     # 돌진 후반 슬로우 관성 구간 배율
 
 # ==========================================
 # 6. 타격감·잔상·시네마틱 연출 설정
