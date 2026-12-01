@@ -23,6 +23,8 @@ _DEFAULT_VOLUMES: dict[str, int] = {
     'sfx_roll': 64,
     'sfx_sniper_fire': 95,
     'sfx_player_hit': 100,
+    'sfx_door_open': 92,
+    'sfx_ui_click': 66,
 }
 
 _sfx_cache: dict[str, Any] = {}

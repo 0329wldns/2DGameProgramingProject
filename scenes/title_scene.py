@@ -119,6 +119,7 @@ def _start_game() -> None:
 def _activate_selected() -> None:
     """현재 선택된 메뉴 항목을 실행합니다."""
     global _show_controls, _show_settings
+    sound_manager.play_sfx('sfx_ui_click')
     if _selected_idx == 0:
         _start_game()
     elif _selected_idx == 1:

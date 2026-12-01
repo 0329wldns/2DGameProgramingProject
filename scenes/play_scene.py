@@ -282,6 +282,7 @@ def _toggle_pause() -> None:
 def _execute_pause_item(idx: int) -> None:
     """일시정지 메뉴 항목을 실행합니다."""
     global _is_paused, _pause_settings, _returning_to_title
+    sound_manager.play_sfx('sfx_ui_click')
     if idx == 0:
         _toggle_pause()
     elif idx == 1:
@@ -638,6 +639,7 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                 if _stage_exit is not None and current_stage_index + 1 < len(stages):
                     stage_state = 'EXIT_OPEN'
                     _clear_toast_timer = 2.2
+                    sound_manager.play_sfx('sfx_door_open')
                     if _exit_door is not None:
                         if _exit_door in obstacles:
                             obstacles.remove(_exit_door)

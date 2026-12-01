@@ -8,6 +8,7 @@ import math
 from typing import Any
 import pico2d
 import image_manager
+import sound_manager
 from entities.shuriken import STATE_FLYING, STATE_RETURNING
 
 
@@ -137,6 +138,8 @@ class Obstacle:
         shuriken.bounce_count += 1
         if shuriken.bounce_count >= shuriken.max_bounce:
             shuriken.return_to_magazine()
+        else:
+            sound_manager.play_sfx('sfx_ricochet')
 
         return True
 

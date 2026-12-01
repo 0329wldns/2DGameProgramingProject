@@ -64,6 +64,8 @@ class Shuriken:
             self.bounce_count += 1
             if self.bounce_count >= self.max_bounce:
                 self.return_to_magazine()
+            else:
+                sound_manager.play_sfx('sfx_ricochet')
 
     def return_to_magazine(self) -> None:
         """반사 횟수를 모두 소모했을 때 비행 대기 없이 즉시 탄창으로 회수하고 소멸합니다."""
