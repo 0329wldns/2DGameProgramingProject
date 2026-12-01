@@ -202,6 +202,8 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
 
     # 1. 모든 엔티티 위치 및 상태 갱신
     game_world.update(scaled_dt, unscaled_dt)
+    if player is not None and player.state == STATE_DASH:
+        _prev_dash_timer = player.dash_timer
 
     # 2. 적 호버(Hover) 검사 (스마트 에임 어시스트 타겟과 1:1 동기화)
     for enemy in enemies:
