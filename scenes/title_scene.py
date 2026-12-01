@@ -301,10 +301,8 @@ def draw() -> None:
     # 3. 우측 타이틀 로고 + 인터랙티브 메뉴 버튼
     title_cx = cx + 180
     if _font_title is not None:
-        _font_title.draw(title_cx - 285, cy + 178, 'MARK STRIKE', (10, 28, 40))
-        _font_title.draw(title_cx - 290, cy + 182, 'MARK STRIKE', (228, 252, 255))
-    if _font_sub is not None:
-        _font_sub.draw(title_cx - 190, cy + 95, '영혼 쿠나이 도탄 & 일섬 액션', (0, 235, 255))
+        _font_title.draw(title_cx - 285, cy + 150, 'MARK STRIKE', (10, 28, 40))
+        _font_title.draw(title_cx - 290, cy + 154, 'MARK STRIKE', (228, 252, 255))
 
     pulse = 0.5 + 0.5 * math.sin(_elapsed * 5.0)
     for idx, label in enumerate(_MENU_ITEMS):
