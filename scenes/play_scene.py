@@ -28,6 +28,7 @@ show_trajectory: bool = False
 _dash_exit_timer: float = 0.0
 _dash_exit_theta: float = 0.08
 _dash_exit_elapsed: float = 0.0
+_dash_exit_dir_sign: float = -1.0
 
 
 def init() -> None:
@@ -165,14 +166,15 @@ def handle_events() -> None:
 
 def update(scaled_dt: float, unscaled_dt: float) -> None:
     """월드 엔티티 상태 갱신 및 충돌 처리"""
-    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed
+    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign
     if player is not None and player.state == STATE_DASH:
         _dash_exit_timer = 0.12
         _dash_exit_theta = _compute_cinematic_slant(player.dash_dir_x, player.dash_dir_y)
         _dash_exit_elapsed = max(0.0, player.dash_duration - player.dash_timer)
+        _dash_exit_dir_sign = -1.0 if player.dash_dir_x >= 0.0 else 1.0
     elif _dash_exit_timer > 0.0:
         _dash_exit_timer = max(0.0, _dash_exit_timer - unscaled_dt)
-        _dash_exit_elapsed += unscaled_dt
+        _dash_exit_elapsed += unscaled_dt * 0.25
 
     # 1. 모든 엔티티 위치 및 상태 갱신
     game_world.update(scaled_dt, unscaled_dt)
@@ -329,18 +331,24 @@ def _draw_cinematic_overlay(p: Player) -> None:
             elapsed = _dash_exit_elapsed
             intensity = max(0.0, 1.0 - exit_prog) * 0.65
             theta = _dash_exit_theta
-            streak_speed = 14000.0
+            streak_speed = 16000.0
+            dir_sign = _dash_exit_dir_sign
             min_inset = 960.0 * math.tan(abs(theta)) + 8.0
             start_inset = max(min_inset, config.CINEMATIC_DASH_INSET) * 0.25
             # 사선 바와 함께 위/아래 화면 밖(-130px)으로 밀려나며 퇴장
             inset = start_inset - (start_inset + 130.0) * exit_prog
         else:
             elapsed = max(0.0, dur - p.dash_timer)
-            snap = min(1.0, (elapsed / dur) * 5.0)
+            prog = min(1.0, elapsed / dur)
+            # 초반 급발진 1~2프레임 만에 즉시 최대 전개!
+            snap = min(1.0, prog * 18.0)
             fade_out = 1.0 if p.dash_timer > dur * 0.2 else max(0.25, p.dash_timer / (dur * 0.2))
             intensity = snap * fade_out
             theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
-            streak_speed = 14000.0
+            # 돌진 급발진 커브(PLAYER_DASH_BURST_START -> END)와 동일한 적분 거리로 스피드라인 속도 연동
+            avg_burst = config.PLAYER_DASH_BURST_START + 0.5 * (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
+            streak_speed = 16000.0 * avg_burst
+            dir_sign = -1.0 if p.dash_dir_x >= 0.0 else 1.0
             min_inset = 960.0 * math.tan(abs(theta)) + 8.0
             inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
         bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
@@ -379,7 +387,7 @@ def _draw_cinematic_overlay(p: Player) -> None:
         side = 1.0 if (i % 2 == 0) else -1.0
         band_offset = 18.0 + ((i * 37) % 110)
         line_len = (160.0 + ((i * 73) % 240)) if (is_dash or is_dash_exit) else (90.0 + ((i * 53) % 130))
-        travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
+        travel = (((elapsed * streak_speed * dir_sign + i * 313.0) % 2600.0) - 1300.0)
         base_y = (H - inset - band_offset) if side > 0 else (inset + band_offset)
         sx = cx + ux * travel
         sy = base_y + uy * travel
