@@ -268,58 +268,47 @@ class Enemy:
 
     def _draw_execution_marker(self, cx: float, cy: float) -> None:
         """
-        처형 가능(일격사 확정) 상태일 때 머리 위에 표시되는 발광 처형 마커.
-        동적 맥동(Pulse), 상하 부유(Bobbing), 이중 네온 테두리, 내부 단도 슬릿 및 하단 유도 화살표(▼) 포함.
+        처형 가능(일격사 확정) 상태일 때 적 머리 위에 표시되는 세피리아 신사풍 붉은 처형 인장.
+        짙은 #0E0E16 외곽선 + 진홍빛 인장 코어 + 날카로운 청록 일섬 참격 X + 하단 화살표로 구성.
         """
         import time
         t = time.time()
-        bob = math.sin(t * 6.0) * 3.5
-        pulse = 1.0 + 0.16 * math.sin(t * 8.0)
+        bob = math.sin(t * 6.5) * 3.0
+        pulse = 1.0 + 0.12 * math.sin(t * 9.0)
 
         ix = int(cx)
         iy = int(cy + bob)
-        base_size = 14.0 * pulse
-        isize = max(6, int(base_size))
+        r_out = max(9, int(13.0 * pulse))
+        r_in = max(5, r_out - 3)
 
-        # 1. 외곽 발광 다이아몬드 (이중 네온 청록 테두리)
-        pico2d.draw_line(ix, iy + isize, ix + isize, iy, r=0, g=255, b=255)
-        pico2d.draw_line(ix + isize, iy, ix, iy - isize, r=0, g=255, b=255)
-        pico2d.draw_line(ix, iy - isize, ix - isize, iy, r=0, g=255, b=255)
-        pico2d.draw_line(ix - isize, iy, ix, iy + isize, r=0, g=255, b=255)
-
-        # 2. 내부 채움 그라데이션 및 백색 코어 (Luminous Core)
-        for s in range(1, isize):
-            ratio = s / isize
-            if ratio < 0.4:
-                r, g, b = 255, 255, 255
+        # 1. #0E0E16 어두운 다이아몬드 외곽 인장 (픽셀아트 톤 통일)
+        for s in range(r_out, 0, -1):
+            if s >= r_out - 1:
+                r, g, b = 14, 14, 22
+            elif s >= r_in:
+                r, g, b = 225, 38, 68
+            elif s >= max(2, r_in - 3):
+                r, g, b = 255, 75, 100
             else:
-                r = int(50 * (1.0 - ratio))
-                g = 255
-                b = 255
+                r, g, b = 255, 220, 230
             pico2d.draw_line(ix, iy + s, ix + s, iy, r=r, g=g, b=b)
             pico2d.draw_line(ix + s, iy, ix, iy - s, r=r, g=g, b=b)
             pico2d.draw_line(ix, iy - s, ix - s, iy, r=r, g=g, b=b)
             pico2d.draw_line(ix - s, iy, ix, iy + s, r=r, g=g, b=b)
 
-        # 3. 중앙 단도 슬릿 (어두운 실루엣 크로스 슬래시)
-        slit_h = max(3, isize - 4)
-        pico2d.draw_line(ix, iy - slit_h, ix, iy + slit_h, r=15, g=30, b=45)
-        pico2d.draw_line(ix - 1, iy - slit_h + 1, ix - 1, iy + slit_h - 1, r=15, g=30, b=45)
-        pico2d.draw_line(ix - 4, iy + 1, ix + 4, iy + 1, r=15, g=30, b=45)
+        # 2. 인장을 가로지르는 날카로운 청록 일섬 참격선 (Spirit Slash X)
+        slash = r_out + 4
+        for off in (-1, 0, 1):
+            cr, cg, cb = (230, 255, 255) if off == 0 else (0, 235, 255)
+            pico2d.draw_line(ix - slash, iy - slash + off, ix + slash, iy + slash + off, r=cr, g=cg, b=cb)
+            pico2d.draw_line(ix - slash, iy + slash + off, ix + slash, iy - slash + off, r=cr, g=cg, b=cb)
 
-        # 4. 하단 유도 화살표 / 셰브론 (▼) - 적 머리를 직접 가리킴
-        arrow_y = iy - isize - 3
-        pico2d.draw_line(ix - 5, arrow_y, ix, arrow_y - 5, r=0, g=255, b=255)
-        pico2d.draw_line(ix + 5, arrow_y, ix, arrow_y - 5, r=0, g=255, b=255)
-        pico2d.draw_line(ix - 5, arrow_y + 1, ix, arrow_y - 4, r=0, g=255, b=255)
-        pico2d.draw_line(ix + 5, arrow_y + 1, ix, arrow_y - 4, r=0, g=255, b=255)
-
-        # 5. 좌우 날개 브래킷 ( < ◆ > )
-        wing_dist = isize + 5
-        pico2d.draw_line(ix - wing_dist - 4, iy, ix - wing_dist, iy + 4, r=0, g=255, b=255)
-        pico2d.draw_line(ix - wing_dist - 4, iy, ix - wing_dist, iy - 4, r=0, g=255, b=255)
-        pico2d.draw_line(ix + wing_dist + 4, iy, ix + wing_dist, iy + 4, r=0, g=255, b=255)
-        pico2d.draw_line(ix + wing_dist + 4, iy, ix + wing_dist, iy - 4, r=0, g=255, b=255)
+        # 3. 하단 유도 셰브론(▼) — 짙은 외곽 + 진홍 코어
+        arrow_y = iy - r_out - 3
+        pico2d.draw_line(ix - 6, arrow_y + 1, ix, arrow_y - 5, r=14, g=14, b=22)
+        pico2d.draw_line(ix + 6, arrow_y + 1, ix, arrow_y - 5, r=14, g=14, b=22)
+        pico2d.draw_line(ix - 5, arrow_y, ix, arrow_y - 5, r=255, g=65, b=90)
+        pico2d.draw_line(ix + 5, arrow_y, ix, arrow_y - 5, r=255, g=65, b=90)
 
     def _draw_targeting_brackets(self, cx: float, cy: float, offset: int, blen: int, r: int, g: int, b: int) -> None:
         """타겟팅 코너 브래킷 [ ] 렌더링"""
@@ -488,20 +477,10 @@ class Enemy:
             look_y = int(self.y + self.dir_y * (self.radius + 14.0))
             pico2d.draw_line(int(self.x), int(self.y), look_x, look_y, r=255, g=190, b=60)
 
-        # 5. 표식 스택 표시 (스프라이트 상단에 겹치지 않게 오프셋 조정)
-        base_y = self.y + (38.0 if sprite_img is not None else self.radius + 10.0)
-        if self.stack_count > 0:
-            stack_spacing = 9.0
-            stack_span = (self.stack_count - 1) * stack_spacing
-            stack_start_x = self.x - stack_span / 2.0
-            for i in range(self.stack_count):
-                sx = int(stack_start_x + i * stack_spacing)
-                pico2d.draw_rectangle(sx - 2, int(base_y - 2), sx + 2, int(base_y + 2), r=255, g=220, b=50, filled=True)
-
-        # 6. 처형 가능 상태 마커 렌더링 (수리검 표식 부착 시 즉시 점등)
+        # 5. 처형 가능 상태 마커 렌더링 (수리검 표식 부착 시 즉시 점등)
         if self.is_executable_by_dash:
-            marker_y = base_y + (20.0 if self.stack_count > 0 else 12.0)
-            self._draw_execution_marker(self.x, marker_y)
+            base_y = self.y + (50.0 if sprite_img is not None else self.radius + 22.0)
+            self._draw_execution_marker(self.x, base_y)
 
 
 class Shielder(Enemy):

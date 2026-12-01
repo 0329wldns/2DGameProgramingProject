@@ -631,28 +631,24 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
 
 
 def _draw_player_hud(p: Player) -> None:
-    """좌상단 세피리아풍 픽셀 체력바 + 혼령 쿠나이 탄창 HUD"""
-    hud_x = 152
-    hud_y = config.CANVAS_HEIGHT - 36
-    hp_frame = image_manager.get_image('hud_hp_frame')
-    hp_fill = image_manager.get_image('hud_hp_fill')
+    """좌상단 혼령 쿠나이 탄창 HUD (1피격 즉사 규칙에 따라 체력바 제거)"""
     kunai_on = image_manager.get_image('hud_kunai_on')
     kunai_off = image_manager.get_image('hud_kunai_off')
+    if kunai_on is None or kunai_off is None:
+        return
 
-    hp_ratio = max(0.0, min(1.0, p.hp / max(1e-5, p.max_hp)))
-    if hp_frame is not None:
-        hp_frame.draw(hud_x, hud_y, 240, 30)
-        if hp_fill is not None and hp_ratio > 0.0:
-            fill_w = max(1, int(round(hp_fill.w * hp_ratio)))
-            fill_left = hud_x - 120 + 30
-            hp_fill.clip_draw_to_origin(0, 0, fill_w, hp_fill.h, fill_left, hud_y - 6)
+    slot_gap = 28
+    pad_x = 18
+    total_w = p.max_ammo * slot_gap + pad_x * 2
+    left = 28
+    cy = config.CANVAS_HEIGHT - 38
+    pico2d.draw_rectangle(left, cy - 22, left + total_w, cy + 22, r=14, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(left, cy - 22, left + total_w, cy + 22, r=0, g=220, b=245, filled=False)
 
-    if kunai_on is not None and kunai_off is not None:
-        start_kx = 70
-        ky = hud_y - 32
-        for i in range(p.max_ammo):
-            icon = kunai_on if i < p.current_ammo else kunai_off
-            icon.draw(start_kx + i * 24, ky, 16, 26)
+    start_kx = left + pad_x + slot_gap // 2
+    for i in range(p.max_ammo):
+        icon = kunai_on if i < p.current_ammo else kunai_off
+        icon.draw(start_kx + i * slot_gap, cy, 18, 30)
 
 
 def _compute_cinematic_slant(dx: float, dy: float) -> float:
