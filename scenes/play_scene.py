@@ -30,6 +30,7 @@ _dash_exit_theta: float = 0.08
 _dash_exit_elapsed: float = 0.0
 _dash_exit_dir_sign: float = -1.0
 _dash_streak_phase: float = 0.0
+_dash_visual_time: float = 0.0
 
 
 def init() -> None:
@@ -167,19 +168,28 @@ def handle_events() -> None:
 
 def update(scaled_dt: float, unscaled_dt: float) -> None:
     """월드 엔티티 상태 갱신 및 충돌 처리"""
-    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign, _dash_streak_phase
+    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign, _dash_streak_phase, _dash_visual_time
     if player is not None and player.state == STATE_DASH:
+        if _dash_exit_timer <= 0.0:
+            _dash_visual_time = 0.0
         _dash_exit_timer = 0.12
         _dash_exit_theta = _compute_cinematic_slant(player.dash_dir_x, player.dash_dir_y)
         _dash_exit_elapsed = max(0.0, player.dash_duration - player.dash_timer)
         _dash_exit_dir_sign = -1.0 if player.dash_dir_x >= 0.0 else 1.0
-        prog = min(1.0, _dash_exit_elapsed / max(1e-5, player.dash_duration))
-        cur_burst = config.PLAYER_DASH_BURST_START + (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
-        _dash_streak_phase += scaled_dt * config.PLAYER_DASH_SPEED * cur_burst
+        _dash_visual_time += unscaled_dt
+        # 시각적 가독성: 초반 0.24초 동안 눈으로 쫓아갈 수 있는 쾌속(2600 px/s)으로 쏜 뒤 딥 슬로우(110 px/s)로 감속
+        if _dash_visual_time < 0.24:
+            t_v = _dash_visual_time / 0.24
+            vis_speed = 2600.0 + (110.0 - 2600.0) * (t_v * t_v)
+        else:
+            vis_speed = 110.0
+        _dash_streak_phase += unscaled_dt * vis_speed
     elif _dash_exit_timer > 0.0:
         _dash_exit_timer = max(0.0, _dash_exit_timer - unscaled_dt)
         _dash_exit_elapsed += unscaled_dt * 0.25
         _dash_streak_phase += unscaled_dt * 900.0
+    else:
+        _dash_visual_time = 0.0
 
     # 1. 모든 엔티티 위치 및 상태 갱신
     game_world.update(scaled_dt, unscaled_dt)
@@ -345,8 +355,8 @@ def _draw_cinematic_overlay(p: Player) -> None:
         else:
             elapsed = max(0.0, dur - p.dash_timer)
             prog = min(1.0, elapsed / dur)
-            # 초반 급발진 1~2프레임 만에 즉시 최대 전개!
-            snap = min(1.0, prog * 18.0)
+            # 초반 1프레임부터 즉시 최대 전개되어 가속 연출이 묻히지 않도록 함
+            snap = min(1.0, max(0.45, prog * 30.0))
             fade_out = 1.0 if p.dash_timer > dur * 0.2 else max(0.25, p.dash_timer / (dur * 0.2))
             intensity = snap * fade_out
             theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
