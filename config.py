@@ -75,6 +75,7 @@ SNIPER_BULLET_SPEED: float = 1400.0     # 저격 탄환 비행 속도 (px/s)
 SNIPER_BULLET_RADIUS: float = 5.0       # 탄환 피격 반경 (px)
 SNIPER_BULLET_DAMAGE: float = 20.0      # 플레이어 피격 피해량
 SNIPER_KITE_SPEED: float = 80.0         # 거리 유지 후퇴 속도 (px/s)
+SNIPER_REPOSITION_SPEED: float = 135.0  # 사선 확보 위치 선정 이동 속도 (px/s)
 SNIPER_MIN_DISTANCE: float = 400.0      # 최소 안전거리 (이내 진입 시 후퇴)
 
 # 4.3 근접 추격병(Chaser)

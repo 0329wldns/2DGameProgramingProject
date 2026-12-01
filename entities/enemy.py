@@ -113,6 +113,31 @@ class Enemy:
         """돌진(Dash)이 가능한 상태(수리검 표식이 꽂혀 있거나 배후 처형 가능 상태)인지 확인"""
         return (len(self.embedded_shurikens) > 0 or self.is_executable) and not self.is_dead and self.hp > 0.0
 
+    def _is_point_clear(self, px: float, py: float, margin: float | None = None) -> bool:
+        """좌표가 아레나 내부이며 모든 장애물과 충분한 여유를 두고 떨어져 있는지 검사합니다."""
+        pad = (self.radius + 6.0) if margin is None else margin
+        if px < pad or px > config.CANVAS_WIDTH - pad or py < pad or py > config.CANVAS_HEIGHT - pad:
+            return False
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            if (obs.left - pad) <= px <= (obs.right + pad) and (obs.bottom - pad) <= py <= (obs.top + pad):
+                return False
+        return True
+
+    def _first_blocking_obs(self, x1: float, y1: float, x2: float, y2: float, pad: float) -> Any:
+        """선분 (x1, y1) -> (x2, y2)를 가장 먼저 가로막는 장애물을 반환합니다."""
+        blocking = None
+        min_t = float('inf')
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            hit, t = segment_intersects_aabb(
+                x1, y1, x2, y2,
+                obs.left - pad, obs.right + pad,
+                obs.bottom - pad, obs.top + pad,
+            )
+            if hit and 0.0 <= t < min_t:
+                min_t = t
+                blocking = obs
+        return blocking
+
     def update_facing(self, dt: float, target_x: float = None, target_y: float = None) -> None:
         """
         타겟(플레이어 또는 지정 좌표) 방향으로 시선 벡터 F를 회전하되,
@@ -972,6 +997,70 @@ class Sniper(Enemy):
         self.locked_dir_x: float = self.dir_x
         self.locked_dir_y: float = self.dir_y
         self.muzzle_flash_timer: float = 0.0
+        self._vantage_target: tuple[float, float] | None = None
+
+    def _find_vantage_point(self) -> tuple[float, float] | None:
+        """
+        플레이어를 향한 사선이 기둥에 막혀 있을 때, 사선이 트이는 최적 사격 지점을 탐색합니다.
+        이미 사선이 열려 있으면 None을 반환합니다.
+        """
+        if self.target is None:
+            return None
+
+        tx, ty = self.target.x, self.target.y
+        bullet_pad = config.SNIPER_BULLET_RADIUS + 2.0
+        blocking_obs = self._first_blocking_obs(self.x, self.y, tx, ty, bullet_pad)
+        if blocking_obs is None:
+            self._vantage_target = None
+            return None
+
+        # 기존 목표 지점이 여전히 유효하고 사선도 열려 있으면 유지 (진동 방지)
+        if self._vantage_target is not None:
+            vx, vy = self._vantage_target
+            if self._is_point_clear(vx, vy, self.radius + 8.0):
+                if self._first_blocking_obs(vx, vy, tx, ty, bullet_pad) is None:
+                    return self._vantage_target
+
+        to_x, to_y = tx - self.x, ty - self.y
+        dist = math.hypot(to_x, to_y)
+        if dist <= 1e-4:
+            return None
+        px, py = -to_y / dist, to_x / dist  # 사선 기준 좌/우 수직 단위 벡터
+
+        candidates: list[tuple[float, float]] = []
+        for offset in (120.0, -120.0, 220.0, -220.0, 320.0, -320.0):
+            candidates.append((self.x + px * offset, self.y + py * offset))
+
+        clearance = self.radius + 28.0
+        candidates.extend([
+            (blocking_obs.left - clearance, blocking_obs.top + clearance),
+            (blocking_obs.right + clearance, blocking_obs.top + clearance),
+            (blocking_obs.left - clearance, blocking_obs.bottom - clearance),
+            (blocking_obs.right + clearance, blocking_obs.bottom - clearance),
+        ])
+
+        valid: list[tuple[float, float]] = []
+        for cx, cy in candidates:
+            if not self._is_point_clear(cx, cy, self.radius + 8.0):
+                continue
+            if self._first_blocking_obs(cx, cy, tx, ty, bullet_pad) is None:
+                valid.append((cx, cy))
+
+        if not valid:
+            return None
+
+        min_safe = config.SNIPER_MIN_DISTANCE * 0.75
+
+        def _score(pt: tuple[float, float]) -> float:
+            d_self = math.hypot(pt[0] - self.x, pt[1] - self.y)
+            d_player = math.hypot(pt[0] - tx, pt[1] - ty)
+            close_penalty = 400.0 if d_player < min_safe else 0.0
+            wall_penalty = 180.0 if self._first_blocking_obs(self.x, self.y, pt[0], pt[1], self.radius + 2.0) is not None else 0.0
+            return d_self + close_penalty + wall_penalty
+
+        best = min(valid, key=_score)
+        self._vantage_target = best
+        return best
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
         if self.muzzle_flash_timer > 0.0:
@@ -993,21 +1082,30 @@ class Sniper(Enemy):
 
         self._anim_time = getattr(self, '_anim_time', 0.0) + scaled_dt
 
-        # 플레이어와의 거리 계산 및 후퇴(Kiting) 기동
+        # 플레이어와의 거리 계산, 후퇴(Kiting) 및 사선 확보 기동
         if self.target is not None and not getattr(self.target, 'is_dead', False):
             to_x = self.target.x - self.x
             to_y = self.target.y - self.y
             dist = math.hypot(to_x, to_y)
 
-            # 플레이어가 최소 안전거리 이내로 접근하면 반대 방향으로 후퇴
+            # 1) 최소 안전거리 이내로 접근하면 반대 방향으로 후퇴
             if dist < config.SNIPER_MIN_DISTANCE and dist > 1.0:
                 away_x = -to_x / dist
                 away_y = -to_y / dist
                 self.x += away_x * config.SNIPER_KITE_SPEED * scaled_dt
                 self.y += away_y * config.SNIPER_KITE_SPEED * scaled_dt
+            # 2) 사선 고정 중이 아닐 때 기둥이 사선을 막고 있으면 사격 가능 위치로 이동
+            elif self.sniper_state != self.STATE_LOCKED:
+                vantage = self._find_vantage_point()
+                if vantage is not None:
+                    vx, vy = vantage[0] - self.x, vantage[1] - self.y
+                    vdist = math.hypot(vx, vy)
+                    if vdist > 6.0:
+                        self.x += (vx / vdist) * config.SNIPER_REPOSITION_SPEED * scaled_dt
+                        self.y += (vy / vdist) * config.SNIPER_REPOSITION_SPEED * scaled_dt
 
-                self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
-                self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
+            self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
+            self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
 
             # FSM 상태 전이
             if self.sniper_state == self.STATE_COOLDOWN:
@@ -1019,11 +1117,16 @@ class Sniper(Enemy):
             elif self.sniper_state == self.STATE_AIMING:
                 self.state_timer -= scaled_dt
                 if self.state_timer <= 0.0:
-                    # 사선 고정 상태로 전이: 현재 시선 방향을 사격 방향으로 Lock-on
-                    self.sniper_state = self.STATE_LOCKED
-                    self.state_timer = config.SNIPER_LOCK_DURATION
-                    self.locked_dir_x = self.dir_x
-                    self.locked_dir_y = self.dir_y
+                    bullet_pad = config.SNIPER_BULLET_RADIUS + 2.0
+                    if self._first_blocking_obs(self.x, self.y, self.target.x, self.target.y, bullet_pad) is None:
+                        # 사선 확보 확인 시 사선 고정 상태로 전이
+                        self.sniper_state = self.STATE_LOCKED
+                        self.state_timer = config.SNIPER_LOCK_DURATION
+                        self.locked_dir_x = self.dir_x
+                        self.locked_dir_y = self.dir_y
+                    else:
+                        # 기둥에 막혀 있으면 사선이 열릴 때까지 위치 재조정하며 대기
+                        self.state_timer = 0.15
 
             elif self.sniper_state == self.STATE_LOCKED:
                 self.state_timer -= scaled_dt
