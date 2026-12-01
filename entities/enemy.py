@@ -987,11 +987,46 @@ class Chaser(Enemy):
         self.state_timer: float = 0.0
         self.attack_hit_done: bool = False
 
+        # 장애물 우회 히스테리시스 및 끼임 탈출 상태
+        self._nav_obs: Any = None
+        self._nav_side: int = 0
+        self._prev_x: float = x
+        self._prev_y: float = y
+        self._expected_move: float = 0.0
+        self._was_moving: bool = False
+        self._stuck_timer: float = 0.0
+        self._unstuck_timer: float = 0.0
+        self._unstuck_dir: tuple[float, float] = (0.0, 0.0)
+
+    def _is_point_clear(self, px: float, py: float, margin: float | None = None) -> bool:
+        """해당 좌표가 아레나 경계 내부이며 모든 장애물과 겹치지 않는지 검사합니다."""
+        pad = (self.radius + 4.0) if margin is None else margin
+        if px < pad or px > config.CANVAS_WIDTH - pad:
+            return False
+        if py < pad or py > config.CANVAS_HEIGHT - pad:
+            return False
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            if (obs.left - pad) <= px <= (obs.right + pad) and (obs.bottom - pad) <= py <= (obs.top + pad):
+                return False
+        return True
+
+    def _path_hits_any_obstacle(self, x1: float, y1: float, x2: float, y2: float, pad: float) -> bool:
+        """선분 (x1, y1) -> (x2, y2)가 어떤 장애물이라도 스치는지 검사합니다."""
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            hit, _ = segment_intersects_aabb(
+                x1, y1, x2, y2,
+                obs.left - pad, obs.right + pad,
+                obs.bottom - pad, obs.top + pad,
+            )
+            if hit:
+                return True
+        return False
+
     def get_navigation_target(self) -> tuple[float, float, Any]:
         """
         장애물 회피를 고려한 내비게이션 목표 지점 (nav_x, nav_y) 및 가로막는 장애물(blocking_obs)을 반환합니다.
-        - 플레이어와 직접 사선(Line of Sight) 상에 장애물이 없는 경우: (player.x, player.y, None)
-        - 장애물이 사선을 가로막는 경우: 해당 장애물의 최적 모서리 우회 웨이포인트(Corner Waypoint) 및 장애물 객체 반환
+        - 플레이어와 직접 사선(Line of Sight) 상에 몸통 반경 기준 장애물이 없는 경우: (player.x, player.y, None)
+        - 장애물이 사선을 가로막는 경우: 히스테리시스 및 경계/타 장애물 회피가 적용된 최적 우회 웨이포인트 반환
         """
         if self.target is None or getattr(self.target, 'is_dead', False):
             return self.x, self.y, None
@@ -999,10 +1034,10 @@ class Chaser(Enemy):
         tx = self.target.x
         ty = self.target.y
 
-        # 1. 플레이어를 향한 직접 사선(Line of Sight) 상에 가로막는 장애물 검사
+        # 1. 플레이어를 향한 직접 사선 검사 (몸통 반경 + 여유 4px로 모서리 걸림 방지)
         blocking_obs = None
         min_t = float('inf')
-        los_margin = 8.0  # 사선 여유 간격
+        los_margin = self.radius + 4.0
 
         for obs in game_world.world[game_world.LAYER_OBSTACLE]:
             hit, t = segment_intersects_aabb(
@@ -1016,65 +1051,126 @@ class Chaser(Enemy):
 
         # 사선에 장애물이 없다면 플레이어를 직접 타겟으로 반환
         if blocking_obs is None:
+            self._nav_obs = None
+            self._nav_side = 0
             return tx, ty, None
 
-        # 2. 장애물이 사선을 가로막고 있다면, 장애물 모서리 우회 웨이포인트(Corner Waypoint) 산출
+        # 2. 장애물 모서리 우회 웨이포인트 산출
         obs = blocking_obs
-        clearance = self.radius + 24.0  # 기둥 모서리 여유 간격 (충돌 반경 고려)
+        clearance = self.radius + 24.0
 
         w_tl = (obs.left - clearance, obs.top + clearance)
         w_tr = (obs.right + clearance, obs.top + clearance)
         w_bl = (obs.left - clearance, obs.bottom - clearance)
         w_br = (obs.right + clearance, obs.bottom - clearance)
 
-        # 기둥 형태(종형 기둥 vs 횡형 벽)에 따른 우회 경로 후보 설정
         if obs.height >= obs.width:
-            # 수직 기둥: 상단 우회(Upper) vs 하단 우회(Lower)
-            if self.x >= obs.x:
-                upper_near, upper_far = w_tr, w_tl
-                lower_near, lower_far = w_br, w_bl
+            if tx < obs.x:
+                pos_near, pos_far = w_tr, w_tl
+                neg_near, neg_far = w_br, w_bl
             else:
-                upper_near, upper_far = w_tl, w_tr
-                lower_near, lower_far = w_bl, w_br
-
-            dist_upper = math.hypot(upper_near[0] - self.x, upper_near[1] - self.y) + \
-                         math.hypot(upper_far[0] - upper_near[0], upper_far[1] - upper_near[1]) + \
-                         math.hypot(tx - upper_far[0], ty - upper_far[1])
-
-            dist_lower = math.hypot(lower_near[0] - self.x, lower_near[1] - self.y) + \
-                         math.hypot(lower_far[0] - lower_near[0], lower_far[1] - lower_near[1]) + \
-                         math.hypot(tx - lower_far[0], ty - lower_far[1])
-
-            near, far = (upper_near, upper_far) if dist_upper <= dist_lower else (lower_near, lower_far)
+                pos_near, pos_far = w_tl, w_tr
+                neg_near, neg_far = w_bl, w_br
         else:
-            # 수평 벽: 좌측 우회(Left) vs 우측 우회(Right)
-            if self.y >= obs.y:
-                left_near, left_far = w_tl, w_bl
-                right_near, right_far = w_tr, w_br
+            if ty < obs.y:
+                pos_near, pos_far = w_tl, w_bl
+                neg_near, neg_far = w_tr, w_br
             else:
-                left_near, left_far = w_bl, w_tl
-                right_near, right_far = w_br, w_tr
+                pos_near, pos_far = w_bl, w_tl
+                neg_near, neg_far = w_br, w_tr
 
-            dist_left = math.hypot(left_near[0] - self.x, left_near[1] - self.y) + \
-                        math.hypot(left_far[0] - left_near[0], left_far[1] - left_near[1]) + \
-                        math.hypot(tx - left_far[0], ty - left_far[1])
+        def _route_cost(n: tuple[float, float], f: tuple[float, float]) -> float:
+            cost = (
+                math.hypot(n[0] - self.x, n[1] - self.y)
+                + math.hypot(f[0] - n[0], f[1] - n[1])
+                + math.hypot(tx - f[0], ty - f[1])
+            )
+            if not self._is_point_clear(n[0], n[1]):
+                cost += 2000.0
+            if not self._is_point_clear(f[0], f[1]):
+                cost += 2000.0
+            return cost
 
-            dist_right = math.hypot(right_near[0] - self.x, right_near[1] - self.y) + \
-                         math.hypot(right_far[0] - right_near[0], right_far[1] - right_near[1]) + \
-                         math.hypot(tx - right_far[0], ty - right_far[1])
+        cost_pos = _route_cost(pos_near, pos_far)
+        cost_neg = _route_cost(neg_near, neg_far)
 
-            near, far = (left_near, left_far) if dist_left <= dist_right else (right_near, right_far)
+        # 같은 장애물 우회 중에는 120px 이상 확실히 유리할 때만 방향 전환 (좌우/상하 진동 방지)
+        if self._nav_obs is obs and self._nav_side != 0:
+            if self._nav_side > 0 and cost_neg + 120.0 < cost_pos:
+                self._nav_side = -1
+            elif self._nav_side < 0 and cost_pos + 120.0 < cost_neg:
+                self._nav_side = 1
+        else:
+            self._nav_obs = obs
+            self._nav_side = 1 if cost_pos <= cost_neg else -1
 
-        # 3. near를 거치지 않고 far로 바로 갈 수 있는지(모서리를 이미 돌았는지) 검사
+        near, far = (pos_near, pos_far) if self._nav_side > 0 else (neg_near, neg_far)
+
+        # 3. near를 거치지 않고 far로 직행할 수 있는지 모든 장애물 기준으로 검사
         pad = self.radius + 4.0
-        hit_far, _ = segment_intersects_aabb(
-            self.x, self.y, far[0], far[1],
-            obs.left - pad, obs.right + pad,
-            obs.bottom - pad, obs.top + pad
-        )
-        if not hit_far:
+        if not self._path_hits_any_obstacle(self.x, self.y, far[0], far[1], pad):
             return far[0], far[1], blocking_obs
         return near[0], near[1], blocking_obs
+
+    def _pick_unstuck_dir(self, target_x: float, target_y: float) -> tuple[float, float]:
+        """벽·기둥 모서리에 걸렸을 때 열려 있는 접선/대각 탈출 방향을 선택합니다."""
+        dx = target_x - self.x
+        dy = target_y - self.y
+        dist = math.hypot(dx, dy)
+        fx, fy = (dx / dist, dy / dist) if dist > 1e-4 else (self.dir_x, self.dir_y)
+        candidates = [
+            (-fy, fx),
+            (fy, -fx),
+            (-fy * 0.707 - fx * 0.707, fx * 0.707 - fy * 0.707),
+            (fy * 0.707 - fx * 0.707, -fx * 0.707 - fy * 0.707),
+        ]
+        for cx, cy in candidates:
+            if self._is_point_clear(self.x + cx * 48.0, self.y + cy * 48.0, margin=self.radius + 2.0):
+                return (cx, cy)
+        return (-fy, fx)
+
+    def _move_with_nav(
+        self,
+        nav_x: float,
+        nav_y: float,
+        blocking_obs: Any,
+        dist_to_player: float,
+        stop_dist: float,
+        speed: float,
+        scaled_dt: float,
+    ) -> None:
+        """우회 웨이포인트 또는 끼임 탈출 방향으로 이동합니다."""
+        if self._unstuck_timer > 0.0:
+            self._unstuck_timer = max(0.0, self._unstuck_timer - scaled_dt)
+            ux, uy = self._unstuck_dir
+            step = speed * scaled_dt
+            self.x += ux * step
+            self.y += uy * step
+            self._was_moving = True
+            self._expected_move = step
+            return
+
+        nav_dx = nav_x - self.x
+        nav_dy = nav_y - self.y
+        nav_dist = math.hypot(nav_dx, nav_dy)
+
+        if blocking_obs is not None:
+            if nav_dist > 4.0:
+                step = speed * scaled_dt
+                self.x += (nav_dx / nav_dist) * step
+                self.y += (nav_dy / nav_dist) * step
+                self._was_moving = True
+                self._expected_move = step
+        elif dist_to_player > stop_dist:
+            step = speed * scaled_dt
+            if nav_dist > 1.0:
+                self.x += (nav_dx / nav_dist) * step
+                self.y += (nav_dy / nav_dist) * step
+            else:
+                self.x += self.dir_x * step
+                self.y += self.dir_y * step
+            self._was_moving = True
+            self._expected_move = step
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
         if self.hit_flash_timer > 0.0:
@@ -1088,12 +1184,31 @@ class Chaser(Enemy):
         if self.target is None or getattr(self.target, 'is_dead', False):
             return
 
+        # 이전 프레임 시작 위치 대비 실제 순변위 검사 (벽/기둥 끼임 감지)
+        if self._was_moving and self._expected_move > 0.1 and scaled_dt > 0.0:
+            moved = math.hypot(self.x - self._prev_x, self.y - self._prev_y)
+            if moved < self._expected_move * 0.25:
+                self._stuck_timer += scaled_dt
+            else:
+                self._stuck_timer = max(0.0, self._stuck_timer - scaled_dt * 2.0)
+        self._prev_x = self.x
+        self._prev_y = self.y
+        self._was_moving = False
+        self._expected_move = 0.0
+
         to_p_x = self.target.x - self.x
         to_p_y = self.target.y - self.y
         dist_to_player = math.hypot(to_p_x, to_p_y)
 
         # 내비게이션 목표 지점 산출 (직선 사선 or 장애물 모서리 우회 웨이포인트)
         nav_x, nav_y, blocking_obs = self.get_navigation_target()
+
+        if self._stuck_timer >= 0.14 and self._unstuck_timer <= 0.0:
+            if self._nav_side != 0:
+                self._nav_side = -self._nav_side
+            self._unstuck_dir = self._pick_unstuck_dir(nav_x, nav_y)
+            self._unstuck_timer = 0.28
+            self._stuck_timer = 0.0
 
         # 시선 회전: 공격 예비/타격 중에는 플레이어 주시, 이동/추격 중에는 내비게이션 목표 주시
         if self.chaser_state in (self.STATE_WINDUP, self.STATE_STRIKE):
@@ -1107,27 +1222,14 @@ class Chaser(Enemy):
             shuriken.x = self.x + ox
             shuriken.y = self.y + oy
 
+        target_rad = getattr(self.target, 'radius', 16.0)
+
         # FSM 상태 전이
         if self.chaser_state == self.STATE_CHASE:
-            # 플레이어 또는 우회 웨이포인트를 향해 이동
-            nav_dx = nav_x - self.x
-            nav_dy = nav_y - self.y
-            nav_dist = math.hypot(nav_dx, nav_dy)
-
-            if blocking_obs is not None:
-                # 우회 기동 중: 웨이포인트 방향으로 이동
-                if nav_dist > 4.0:
-                    self.x += (nav_dx / nav_dist) * self.move_speed * scaled_dt
-                    self.y += (nav_dy / nav_dist) * self.move_speed * scaled_dt
-            else:
-                # 시야 확보 완료: 플레이어를 향해 접근
-                if dist_to_player > self.radius + getattr(self.target, 'radius', 16.0):
-                    if nav_dist > 1.0:
-                        self.x += (nav_dx / nav_dist) * self.move_speed * scaled_dt
-                        self.y += (nav_dy / nav_dist) * self.move_speed * scaled_dt
-                    else:
-                        self.x += self.dir_x * self.move_speed * scaled_dt
-                        self.y += self.dir_y * self.move_speed * scaled_dt
+            self._move_with_nav(
+                nav_x, nav_y, blocking_obs, dist_to_player,
+                self.radius + target_rad, self.move_speed, scaled_dt,
+            )
 
             # 근접 공격 사거리 진입 시 예비 동작(WINDUP) 전이 (장애물이 가로막지 않은 상태여야 함)
             if dist_to_player <= config.CHASER_ATTACK_RANGE and blocking_obs is None:
@@ -1150,7 +1252,7 @@ class Chaser(Enemy):
 
             # 플레이어 타격 판정 (1회)
             if not self.attack_hit_done:
-                hit_range = self.radius + getattr(self.target, 'radius', 16.0) + 12.0
+                hit_range = self.radius + target_rad + 12.0
                 if dist_to_player <= hit_range:
                     self.target.take_damage(config.CHASER_ATTACK_DAMAGE)
                     self.attack_hit_done = True
@@ -1162,20 +1264,10 @@ class Chaser(Enemy):
 
         elif self.chaser_state == self.STATE_COOLDOWN:
             # 공격 후 쿨다운 중에는 느린 속도(35%)로 내비게이션 목표를 향해 접근
-            slow_speed = self.move_speed * 0.35
-            nav_dx = nav_x - self.x
-            nav_dy = nav_y - self.y
-            nav_dist = math.hypot(nav_dx, nav_dy)
-
-            if blocking_obs is not None:
-                if nav_dist > 4.0:
-                    self.x += (nav_dx / nav_dist) * slow_speed * scaled_dt
-                    self.y += (nav_dy / nav_dist) * slow_speed * scaled_dt
-            else:
-                if dist_to_player > self.radius + getattr(self.target, 'radius', 16.0) + 8.0:
-                    if nav_dist > 1.0:
-                        self.x += (nav_dx / nav_dist) * slow_speed * scaled_dt
-                        self.y += (nav_dy / nav_dist) * slow_speed * scaled_dt
+            self._move_with_nav(
+                nav_x, nav_y, blocking_obs, dist_to_player,
+                self.radius + target_rad + 8.0, self.move_speed * 0.35, scaled_dt,
+            )
 
             self.state_timer -= scaled_dt
             if self.state_timer <= 0.0:
