@@ -102,7 +102,7 @@ class Shuriken:
             pass  # 적에게 귀속된 상태 (추후 적 update에서 관리)
 
     def draw(self) -> None:
-        """수리검 시각화 (영혼 쿠나이 스프라이트 회전 렌더링, 미로드 시 청록 다이아몬드 폴백)"""
+        """수리검 시각화 (영혼 쿠나이 스프라이트 회전 렌더링 및 비행 궤적, 미로드 시 폴백)"""
         img = image_manager.get_image('kunai')
         if img is not None:
             if self.state != STATE_EMBEDDED:
@@ -114,11 +114,24 @@ class Shuriken:
             elif self.state == STATE_RETURNING and self.owner is not None:
                 self._draw_angle = math.atan2(self.owner.y - self.y, self.owner.x - self.x)
             angle = getattr(self, '_draw_angle', math.atan2(self.dir_y, self.dir_x))
-            target_w = 34.0
-            scale = target_w / max(1, img.w)
-            draw_w = int(target_w)
-            draw_h = max(1, int(round(img.h * scale)))
-            img.composite_draw(angle, '', int(self.x), int(self.y), draw_w, draw_h)
+
+            if self.state in (STATE_FLYING, STATE_RETURNING):
+                fx = math.cos(angle)
+                fy = math.sin(angle)
+                nx, ny = -fy, fx
+                sx = self.x - fx * (img.w * 0.35)
+                sy = self.y - fy * (img.w * 0.35)
+                ex = sx - fx * 22.0
+                ey = sy - fy * 22.0
+                for off in (-1.0, 1.0):
+                    pico2d.draw_line(
+                        int(sx + nx * off), int(sy + ny * off),
+                        int(ex + nx * off), int(ey + ny * off),
+                        r=0, g=235, b=255,
+                    )
+                pico2d.draw_line(int(sx), int(sy), int(ex), int(ey), r=225, g=255, b=255)
+
+            img.composite_draw(angle, '', int(self.x), int(self.y), img.w, img.h)
             return
 
         left = int(self.x - self.radius)
