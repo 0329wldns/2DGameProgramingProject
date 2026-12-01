@@ -357,7 +357,8 @@ def _draw_cinematic_overlay(p: Player) -> None:
             min_inset = 960.0 * math.tan(abs(theta)) + 8.0
             inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
         bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
-        v_alpha = 0.68 * intensity
+        # 가속 구간 시인성 확인을 위해 돌진 중 화면 비네팅/섬광 오버레이 임시 비활성화
+        v_alpha = 0.0
         streak_count = config.CINEMATIC_SPEEDLINE_COUNT
     else:
         if p.bullet_time_duration <= 0.0:
