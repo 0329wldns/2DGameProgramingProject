@@ -357,8 +357,7 @@ def _draw_cinematic_overlay(p: Player) -> None:
             min_inset = 960.0 * math.tan(abs(theta)) + 8.0
             inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
         bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
-        # 가속 구간 시인성 확인을 위해 돌진 중 화면 비네팅/섬광 오버레이 임시 비활성화
-        v_alpha = 0.0
+        v_alpha = 0.68 * intensity
         streak_count = config.CINEMATIC_SPEEDLINE_COUNT
     else:
         if p.bullet_time_duration <= 0.0:
@@ -440,10 +439,10 @@ def draw() -> None:
     """씬 렌더링"""
     pico2d.clear_canvas()
 
-    # 0. 먹색 석조 안뜰 배경 렌더링
+    # 0. 신사 석조 안뜰 배경 렌더링 (카메라 킥/진동 ±40px 시에도 흰 배경이 노출되지 않도록 여백 포함)
     bg = image_manager.get_image('bg_floor')
     if bg is not None:
-        bg.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
+        bg.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH + 80, config.CANVAS_HEIGHT + 80)
 
     # 1. 수리검 투척 및 반사 예상 궤적 가이드 렌더링 (F2 키로 토글 가능)
     if show_trajectory and trajectory_guide and player:

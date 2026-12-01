@@ -12,6 +12,8 @@ from sdl2 import (
     SDL_WINDOW_FULLSCREEN_DESKTOP,
     SDL_RenderSetLogicalSize,
     SDL_RenderSetViewport,
+    SDL_SetRenderDrawColor,
+    SDL_RenderClear,
     SDL_Rect,
 )
 import config
@@ -243,10 +245,14 @@ def run(start_scene: Any) -> None:
         total_oy = shake_offset_y + kick_offset_y
         renderer = getattr(_pico2d_internal, 'renderer', None)
         if renderer is not None and (total_ox != 0.0 or total_oy != 0.0):
+            # 카메라 킥/진동으로 뷰포트가 밀릴 때 외곽 여백이 흰색으로 번쩍이지 않도록 어두운 색으로 클리어
+            default_rect = SDL_Rect(0, 0, logical_width, logical_height)
+            SDL_RenderSetViewport(renderer, default_rect)
+            SDL_SetRenderDrawColor(renderer, 5, 8, 14, 255)
+            SDL_RenderClear(renderer)
             view_rect = SDL_Rect(int(total_ox), int(total_oy), logical_width, logical_height)
             SDL_RenderSetViewport(renderer, view_rect)
             current_scene.draw()
-            default_rect = SDL_Rect(0, 0, logical_width, logical_height)
             SDL_RenderSetViewport(renderer, default_rect)
         else:
             current_scene.draw()
