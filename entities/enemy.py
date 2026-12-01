@@ -13,6 +13,7 @@ import game_framework
 import config
 import sound_manager
 import image_manager
+import pathfinding
 from entities.shuriken import STATE_FLYING, STATE_RETURNING, STATE_EMBEDDED
 
 
@@ -698,6 +699,10 @@ class Shielder(Enemy):
 
                 if protected_ally is not None:
                     goal_x, goal_y = self._compute_guard_goal(protected_ally)
+                    if self._first_blocking_obs(self.x, self.y, goal_x, goal_y, self.radius + 4.0) is not None:
+                        wp = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
+                        if wp is not None:
+                            goal_x, goal_y = wp
                     move_dx = goal_x - self.x
                     move_dy = goal_y - self.y
                     move_dist = math.hypot(move_dx, move_dy)
@@ -706,30 +711,33 @@ class Shielder(Enemy):
                         self.x += (move_dx / move_dist) * self.move_speed * speed_mult * scaled_dt
                         self.y += (move_dy / move_dist) * self.move_speed * speed_mult * scaled_dt
                 else:
-                    # 아군이 없을 때: 단독 플레이어 압박 모드 (장애물 우회 포함)
+                    # 아군이 없을 때: 단독 플레이어 압박 모드 (플로우 필드 길찾기 우선)
                     blocking_obs = self._first_blocking_obs(
                         self.x, self.y, self.target.x, self.target.y, self.radius + 4.0
                     )
                     if blocking_obs is not None:
-                        clearance = self.radius + 24.0
-                        corners = [
-                            (blocking_obs.left - clearance, blocking_obs.top + clearance),
-                            (blocking_obs.right + clearance, blocking_obs.top + clearance),
-                            (blocking_obs.left - clearance, blocking_obs.bottom - clearance),
-                            (blocking_obs.right + clearance, blocking_obs.bottom - clearance),
-                        ]
-                        valid = [c for c in corners if self._is_clear(c[0], c[1])]
-                        if valid:
+                        wp = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
+                        if wp is not None:
+                            gx, gy = wp
+                        else:
+                            clearance = self.radius + 24.0
+                            corners = [
+                                (blocking_obs.left - clearance, blocking_obs.top + clearance),
+                                (blocking_obs.right + clearance, blocking_obs.top + clearance),
+                                (blocking_obs.left - clearance, blocking_obs.bottom - clearance),
+                                (blocking_obs.right + clearance, blocking_obs.bottom - clearance),
+                            ]
+                            valid = [c for c in corners if self._is_clear(c[0], c[1])]
                             gx, gy = min(
                                 valid,
                                 key=lambda c: math.hypot(c[0] - self.x, c[1] - self.y)
                                 + math.hypot(self.target.x - c[0], self.target.y - c[1]),
-                            )
-                            mdx, mdy = gx - self.x, gy - self.y
-                            md = math.hypot(mdx, mdy)
-                            if md > 4.0:
-                                self.x += (mdx / md) * self.move_speed * speed_mult * scaled_dt
-                                self.y += (mdy / md) * self.move_speed * speed_mult * scaled_dt
+                            ) if valid else (self.target.x, self.target.y)
+                        mdx, mdy = gx - self.x, gy - self.y
+                        md = math.hypot(mdx, mdy)
+                        if md > 4.0:
+                            self.x += (mdx / md) * self.move_speed * speed_mult * scaled_dt
+                            self.y += (mdy / md) * self.move_speed * speed_mult * scaled_dt
                     else:
                         min_stop_dist = self.radius + target_rad + 10.0
                         if dist_to_player > min_stop_dist:
@@ -1094,9 +1102,13 @@ class Sniper(Enemy):
                 away_y = -to_y / dist
                 self.x += away_x * config.SNIPER_KITE_SPEED * scaled_dt
                 self.y += away_y * config.SNIPER_KITE_SPEED * scaled_dt
-            # 2) 사선 고정 중이 아닐 때 기둥이 사선을 막고 있으면 사격 가능 위치로 이동
+            # 2) 사선 고정 중이 아닐 때 기둥/벽이 사선을 막고 있으면 사격 가능 위치(또는 문 너머 길찾기)로 이동
             elif self.sniper_state != self.STATE_LOCKED:
                 vantage = self._find_vantage_point()
+                if vantage is None:
+                    bullet_pad = config.SNIPER_BULLET_RADIUS + 2.0
+                    if self._first_blocking_obs(self.x, self.y, self.target.x, self.target.y, bullet_pad) is not None:
+                        vantage = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
                 if vantage is not None:
                     vx, vy = vantage[0] - self.x, vantage[1] - self.y
                     vdist = math.hypot(vx, vy)
@@ -1295,6 +1307,11 @@ class Chaser(Enemy):
             self._nav_obs = None
             self._nav_side = 0
             return tx, ty, None
+
+        # 1-1. 플로우 필드(48x27 BFS)가 구축되어 있다면 다중 방/문을 통과하는 최단 웨이포인트 우선 사용
+        wp = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
+        if wp is not None:
+            return wp[0], wp[1], blocking_obs
 
         # 2. 장애물 모서리 우회 웨이포인트 산출
         obs = blocking_obs

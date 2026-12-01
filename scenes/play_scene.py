@@ -30,6 +30,7 @@ import game_framework
 import game_world
 import sound_manager
 import image_manager
+import pathfinding
 from entities.player import Player, STATE_BULLET_TIME, STATE_DASH
 from entities.obstacle import Obstacle
 from entities.shuriken import Shuriken
@@ -205,6 +206,9 @@ def init(stage_index: int | None = None) -> None:
         obstacles.append(_exit_door)
         game_world.add_object(_exit_door, game_world.LAYER_OBSTACLE)
 
+    pathfinding.build_grid(obstacles)
+    pathfinding.update_flow_field(player.x, player.y)
+
     for e_cfg in stage_cfg.get('enemies', []):
         enemy_cls = _ENEMY_CLASSES.get(e_cfg.get('type', ''), Chaser)
         d = e_cfg.get('dir', [-1.0, 0.0])
@@ -224,6 +228,7 @@ def finish() -> None:
     global player, cursor, trajectory_guide, obstacles, enemies
     game_framework.reset_visual_effects()
     pico2d.show_cursor()
+    pathfinding.clear()
     game_world.clear()
     obstacles.clear()
     enemies.clear()
@@ -441,6 +446,8 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
 
     if stage_state == 'PLAYING':
         _stage_elapsed += unscaled_dt
+        if player is not None:
+            pathfinding.update_flow_field(player.x, player.y)
         if _wave_toast_timer > 0.0:
             _wave_toast_timer = max(0.0, _wave_toast_timer - unscaled_dt)
         if _wave_telegraph_timer > 0.0:
