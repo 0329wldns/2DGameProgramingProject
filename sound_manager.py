@@ -28,6 +28,18 @@ _DEFAULT_VOLUMES: dict[str, int] = {
 _sfx_cache: dict[str, Any] = {}
 _initialized: bool = False
 _load_attempted: bool = False
+_master_sfx_volume: float = 1.0
+
+
+def get_sfx_volume() -> float:
+    """현재 마스터 효과음 볼륨 배율(0.0 ~ 1.0)을 반환합니다."""
+    return _master_sfx_volume
+
+
+def set_sfx_volume(volume: float) -> None:
+    """마스터 효과음 볼륨 배율(0.0 ~ 1.0)을 설정합니다."""
+    global _master_sfx_volume
+    _master_sfx_volume = max(0.0, min(1.0, float(volume)))
 
 
 def init() -> None:
@@ -69,12 +81,11 @@ def play_sfx(name: str, volume: int | None = None) -> None:
     if wav is None:
         return
 
-    if volume is not None:
-        wav.set_volume(max(0, min(128, int(volume))))
-    else:
-        wav.set_volume(_DEFAULT_VOLUMES.get(name, 80))
-
-    wav.play()
+    base_vol = _DEFAULT_VOLUMES.get(name, 80) if volume is None else max(0, min(128, int(volume)))
+    final_vol = max(0, min(128, int(round(base_vol * _master_sfx_volume))))
+    wav.set_volume(final_vol)
+    if final_vol > 0:
+        wav.play()
 
 
 def clear() -> None:

@@ -37,6 +37,7 @@ from entities.shuriken import Shuriken
 from entities.enemy import Enemy, Shielder, Sniper, SniperBullet, Chaser
 from ui.cursor import Cursor
 from ui.trajectory import TrajectoryGuide
+from ui import settings_overlay
 import config
 
 _STAGES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'stages.json')
@@ -46,7 +47,7 @@ _ENEMY_CLASSES: dict[str, type[Enemy]] = {
     'Chaser': Chaser,
 }
 
-_PAUSE_ITEMS: list[str] = ['계속하기', '스테이지 재시작', '타이틀로 돌아가기', '게임 종료']
+_PAUSE_ITEMS: list[str] = ['계속하기', '스테이지 재시작', '설정', '타이틀로 돌아가기', '게임 종료']
 
 player: Player | None = None
 cursor: Cursor | None = None
@@ -73,6 +74,7 @@ _fade_in_timer: float = 0.30
 _death_overlay_timer: float = 0.0
 _is_paused: bool = False
 _pause_idx: int = 0
+_pause_settings: bool = False
 _returning_to_title: float = -1.0
 _font_hud: Any = None
 _font_banner: Any = None
@@ -258,17 +260,19 @@ def resume() -> None:
 def _pause_rect(idx: int) -> tuple[int, int, int, int]:
     """일시정지 메뉴 버튼의 (left, bottom, right, top) 좌표를 반환합니다."""
     cx = config.CANVAS_WIDTH // 2
-    top_y = config.CANVAS_HEIGHT // 2 + 55
-    btn_w, btn_h, gap = 340, 52, 16
+    top_y = config.CANVAS_HEIGHT // 2 + 85
+    btn_w, btn_h, gap = 340, 48, 14
     cy = top_y - idx * (btn_h + gap)
     return (cx - btn_w // 2, cy - btn_h // 2, cx + btn_w // 2, cy + btn_h // 2)
 
 
 def _toggle_pause() -> None:
     """일시정지 상태를 토글하고 커서 표시를 전환합니다."""
-    global _is_paused, _pause_idx
+    global _is_paused, _pause_idx, _pause_settings
     _is_paused = not _is_paused
     _pause_idx = 0
+    _pause_settings = False
+    settings_overlay.reset_state()
     if _is_paused:
         pico2d.show_cursor()
     else:
@@ -277,22 +281,27 @@ def _toggle_pause() -> None:
 
 def _execute_pause_item(idx: int) -> None:
     """일시정지 메뉴 항목을 실행합니다."""
-    global _is_paused, _returning_to_title
+    global _is_paused, _pause_settings, _returning_to_title
     if idx == 0:
         _toggle_pause()
     elif idx == 1:
         _is_paused = False
+        _pause_settings = False
         restart(current_stage_index)
     elif idx == 2:
-        _is_paused = False
-        _returning_to_title = 0.22
+        settings_overlay.reset_state()
+        _pause_settings = True
     elif idx == 3:
+        _is_paused = False
+        _pause_settings = False
+        _returning_to_title = 0.22
+    elif idx == 4:
         game_framework.quit()
 
 
 def handle_events() -> None:
-    """사용자 입력 이벤트 처리 (ESC 일시정지, F11 전체화면, F1 리셋, 클리어/게임오버 및 플레이어 입력 전달)"""
-    global player, cursor, _pause_idx, _returning_to_title
+    """사용자 입력 이벤트 처리 (ESC 일시정지, F11 전체화면, F1 리셋, 설정 및 플레이어 입력 전달)"""
+    global player, cursor, _pause_idx, _pause_settings, _returning_to_title
     events = pico2d.get_events()
     for event in events:
         if event.type == SDL_QUIT:
@@ -300,6 +309,13 @@ def handle_events() -> None:
             continue
 
         if _returning_to_title >= 0.0:
+            continue
+
+        if _is_paused and _pause_settings:
+            if event.type == SDL_KEYDOWN and event.key == SDLK_F11:
+                game_framework.toggle_fullscreen()
+                continue
+            _pause_settings = settings_overlay.handle_event(event)
             continue
 
         if event.type == SDL_KEYDOWN:
@@ -775,7 +791,11 @@ def _shift_world_objects(dx: int, dy: int) -> None:
 
 
 def _draw_pause_menu() -> None:
-    """ESC 일시정지 오버레이 및 인터랙티브 메뉴 렌더링"""
+    """ESC 일시정지 오버레이 및 인터랙티브 메뉴/설정 렌더링"""
+    if _pause_settings:
+        settings_overlay.draw(_font_sub, _font_hud, _font_hud)
+        return
+
     cx = config.CANVAS_WIDTH // 2
     cy = config.CANVAS_HEIGHT // 2
     bar = image_manager.get_image('cinema_bar')
@@ -784,10 +804,10 @@ def _draw_pause_menu() -> None:
         bar.draw(cx, cy, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
         bar.opacify(1.0)
 
-    pico2d.draw_rectangle(cx - 230, cy - 205, cx + 230, cy + 195, r=12, g=16, b=26, filled=True)
-    pico2d.draw_rectangle(cx - 230, cy - 205, cx + 230, cy + 195, r=0, g=230, b=255, filled=False)
+    pico2d.draw_rectangle(cx - 230, cy - 235, cx + 230, cy + 220, r=12, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(cx - 230, cy - 235, cx + 230, cy + 220, r=0, g=230, b=255, filled=False)
     if _font_banner is not None:
-        _font_banner.draw(cx - 108, cy + 140, 'PAUSED', (140, 248, 255))
+        _font_banner.draw(cx - 108, cy + 165, 'PAUSED', (140, 248, 255))
 
     for idx, label in enumerate(_PAUSE_ITEMS):
         l, b, r, t = _pause_rect(idx)

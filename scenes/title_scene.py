@@ -27,13 +27,16 @@ from sdl2 import (
 import config
 import game_framework
 import image_manager
+import sound_manager
+from ui import settings_overlay
 from scenes import play_scene
 
-_MENU_ITEMS: list[str] = ['게임 시작', '조작법', '종료']
+_MENU_ITEMS: list[str] = ['게임 시작', '조작법', '설정', '종료']
 
 _elapsed: float = 0.0
 _selected_idx: int = 0
 _show_controls: bool = False
+_show_settings: bool = False
 _fade_in_timer: float = 0.35
 _starting_timer: float = -1.0
 _mouse_x: float = 960.0
@@ -68,12 +71,15 @@ def _ensure_fonts() -> None:
 
 def init() -> None:
     """타이틀 씬 초기화"""
-    global _elapsed, _selected_idx, _show_controls, _fade_in_timer, _starting_timer
+    global _elapsed, _selected_idx, _show_controls, _show_settings, _fade_in_timer, _starting_timer
     _elapsed = 0.0
     _selected_idx = 0
     _show_controls = False
+    _show_settings = False
+    settings_overlay.reset_state()
     _fade_in_timer = 0.35
     _starting_timer = -1.0
+    sound_manager.init()
     image_manager.init()
     _ensure_fonts()
     pico2d.show_cursor()
@@ -112,18 +118,21 @@ def _start_game() -> None:
 
 def _activate_selected() -> None:
     """현재 선택된 메뉴 항목을 실행합니다."""
-    global _show_controls
+    global _show_controls, _show_settings
     if _selected_idx == 0:
         _start_game()
     elif _selected_idx == 1:
         _show_controls = True
     elif _selected_idx == 2:
+        settings_overlay.reset_state()
+        _show_settings = True
+    elif _selected_idx == 3:
         game_framework.quit()
 
 
 def handle_events() -> None:
-    """타이틀 입력 처리 (키보드/마우스 메뉴 선택, 조작법 모달, 전체화면, 종료)"""
-    global _selected_idx, _show_controls, _mouse_x, _mouse_y
+    """타이틀 입력 처리 (키보드/마우스 메뉴 선택, 조작법·설정 모달, 전체화면, 종료)"""
+    global _selected_idx, _show_controls, _show_settings, _mouse_x, _mouse_y
     events = pico2d.get_events()
     for event in events:
         if event.type == SDL_QUIT:
@@ -131,6 +140,13 @@ def handle_events() -> None:
             return
 
         if _starting_timer >= 0.0:
+            continue
+
+        if _show_settings:
+            if event.type == SDL_KEYDOWN and event.key == SDLK_F11:
+                game_framework.toggle_fullscreen()
+                continue
+            _show_settings = settings_overlay.handle_event(event)
             continue
 
         if event.type == SDL_MOUSEMOTION:
@@ -312,6 +328,8 @@ def draw() -> None:
 
     if _show_controls:
         _draw_controls_modal(cx, cy)
+    elif _show_settings:
+        settings_overlay.draw(_font_menu, _font_body, _font_small)
 
     # 4. 페이드 인/아웃 오버레이
     fade_alpha = 0.0
