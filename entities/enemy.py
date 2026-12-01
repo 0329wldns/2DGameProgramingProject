@@ -1022,12 +1022,16 @@ class Sniper(Enemy):
             self._vantage_target = None
             return None
 
-        # 기존 목표 지점이 여전히 유효하고 사선도 열려 있으면 유지 (진동 방지)
+        # 기존 목표 지점이 여전히 유효하고(벽 가로막힘 없음 + 사선 열림) 도달 가능하면 유지
         if self._vantage_target is not None:
             vx, vy = self._vantage_target
-            if self._is_point_clear(vx, vy, self.radius + 8.0):
-                if self._first_blocking_obs(vx, vy, tx, ty, bullet_pad) is None:
-                    return self._vantage_target
+            if (
+                self._is_point_clear(vx, vy, self.radius + 8.0)
+                and self._first_blocking_obs(self.x, self.y, vx, vy, self.radius + 2.0) is None
+                and self._first_blocking_obs(vx, vy, tx, ty, bullet_pad) is None
+            ):
+                return self._vantage_target
+            self._vantage_target = None
 
         to_x, to_y = tx - self.x, ty - self.y
         dist = math.hypot(to_x, to_y)
@@ -1036,7 +1040,7 @@ class Sniper(Enemy):
         px, py = -to_y / dist, to_x / dist  # 사선 기준 좌/우 수직 단위 벡터
 
         candidates: list[tuple[float, float]] = []
-        for offset in (120.0, -120.0, 220.0, -220.0, 320.0, -320.0):
+        for offset in (100.0, -100.0, 200.0, -200.0, 300.0, -300.0):
             candidates.append((self.x + px * offset, self.y + py * offset))
 
         clearance = self.radius + 28.0
@@ -1051,6 +1055,9 @@ class Sniper(Enemy):
         for cx, cy in candidates:
             if not self._is_point_clear(cx, cy, self.radius + 8.0):
                 continue
+            # 벽을 뚫고 가야 하는 지점은 제외 (그런 경우는 플로우 필드 길찾기로 문 통과)
+            if self._first_blocking_obs(self.x, self.y, cx, cy, self.radius + 2.0) is not None:
+                continue
             if self._first_blocking_obs(cx, cy, tx, ty, bullet_pad) is None:
                 valid.append((cx, cy))
 
@@ -1063,8 +1070,7 @@ class Sniper(Enemy):
             d_self = math.hypot(pt[0] - self.x, pt[1] - self.y)
             d_player = math.hypot(pt[0] - tx, pt[1] - ty)
             close_penalty = 400.0 if d_player < min_safe else 0.0
-            wall_penalty = 180.0 if self._first_blocking_obs(self.x, self.y, pt[0], pt[1], self.radius + 2.0) is not None else 0.0
-            return d_self + close_penalty + wall_penalty
+            return d_self + close_penalty
 
         best = min(valid, key=_score)
         self._vantage_target = best
@@ -1096,19 +1102,20 @@ class Sniper(Enemy):
             to_y = self.target.y - self.y
             dist = math.hypot(to_x, to_y)
 
-            # 1) 최소 안전거리 이내로 접근하면 반대 방향으로 후퇴
-            if dist < config.SNIPER_MIN_DISTANCE and dist > 1.0:
+            bullet_pad = config.SNIPER_BULLET_RADIUS + 2.0
+            has_los = self._first_blocking_obs(self.x, self.y, self.target.x, self.target.y, bullet_pad) is None
+
+            # 1) 사선이 열린 상태에서 최소 안전거리 이내로 접근하면 반대 방향으로 후퇴
+            if has_los and dist < config.SNIPER_MIN_DISTANCE and dist > 1.0:
                 away_x = -to_x / dist
                 away_y = -to_y / dist
                 self.x += away_x * config.SNIPER_KITE_SPEED * scaled_dt
                 self.y += away_y * config.SNIPER_KITE_SPEED * scaled_dt
-            # 2) 사선 고정 중이 아닐 때 기둥/벽이 사선을 막고 있으면 사격 가능 위치(또는 문 너머 길찾기)로 이동
-            elif self.sniper_state != self.STATE_LOCKED:
+            # 2) 사선 고정 중이 아닐 때 벽/기둥이 사선을 막고 있으면 직행 가능 지점 또는 플로우 필드로 문 통과 추격
+            elif not has_los and self.sniper_state != self.STATE_LOCKED:
                 vantage = self._find_vantage_point()
                 if vantage is None:
-                    bullet_pad = config.SNIPER_BULLET_RADIUS + 2.0
-                    if self._first_blocking_obs(self.x, self.y, self.target.x, self.target.y, bullet_pad) is not None:
-                        vantage = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
+                    vantage = pathfinding.get_next_waypoint(self.x, self.y, lookahead=2)
                 if vantage is not None:
                     vx, vy = vantage[0] - self.x, vantage[1] - self.y
                     vdist = math.hypot(vx, vy)
