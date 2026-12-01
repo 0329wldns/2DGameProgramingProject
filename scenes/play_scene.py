@@ -8,7 +8,23 @@ import json
 import math
 import os
 import pico2d
-from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1, SDLK_RETURN, SDLK_SPACE, SDLK_r
+from sdl2 import (
+    SDL_QUIT,
+    SDL_KEYDOWN,
+    SDL_MOUSEMOTION,
+    SDL_MOUSEBUTTONDOWN,
+    SDL_BUTTON_LEFT,
+    SDLK_ESCAPE,
+    SDLK_F11,
+    SDLK_F1,
+    SDLK_RETURN,
+    SDLK_SPACE,
+    SDLK_UP,
+    SDLK_DOWN,
+    SDLK_w,
+    SDLK_s,
+    SDLK_r,
+)
 import game_framework
 import game_world
 import sound_manager
@@ -28,6 +44,8 @@ _ENEMY_CLASSES: dict[str, type[Enemy]] = {
     'Chaser': Chaser,
 }
 
+_PAUSE_ITEMS: list[str] = ['계속하기', '스테이지 재시작', '타이틀로 돌아가기', '게임 종료']
+
 player: Player | None = None
 cursor: Cursor | None = None
 trajectory_guide: TrajectoryGuide | None = None
@@ -36,8 +54,14 @@ enemies: list[Enemy] = []
 _stages_data: list[dict[str, Any]] = []
 current_stage_index: int = 0
 stage_state: str = 'PLAYING'
-_stage_banner_timer: float = 0.0
 _stage_transition_timer: float = 0.0
+_stage_elapsed: float = 0.0
+_total_clear_time: float = 0.0
+_fade_in_timer: float = 0.30
+_death_overlay_timer: float = 0.0
+_is_paused: bool = False
+_pause_idx: int = 0
+_returning_to_title: float = -1.0
 _font_hud: Any = None
 _font_banner: Any = None
 _font_sub: Any = None
@@ -82,7 +106,8 @@ def _ensure_fonts() -> None:
 def init(stage_index: int | None = None) -> None:
     """씬 초기화: 리소스 로드 및 현재 스테이지(stages.json) 엔티티 배치"""
     global player, cursor, trajectory_guide, current_stage_index, stage_state
-    global _stage_banner_timer, _stage_transition_timer
+    global _stage_transition_timer, _stage_elapsed, _total_clear_time
+    global _fade_in_timer, _death_overlay_timer, _is_paused, _pause_idx, _returning_to_title
     global _dash_exit_timer, _dash_visual_time, _was_dashing, _prev_dash_timer
 
     game_world.clear()
@@ -101,9 +126,17 @@ def init(stage_index: int | None = None) -> None:
     else:
         current_stage_index = 0
 
+    if current_stage_index == 0 and stage_index == 0:
+        _total_clear_time = 0.0
+
     stage_state = 'PLAYING'
-    _stage_banner_timer = 1.6
     _stage_transition_timer = 0.0
+    _stage_elapsed = 0.0
+    _fade_in_timer = 0.30
+    _death_overlay_timer = 0.0
+    _is_paused = False
+    _pause_idx = 0
+    _returning_to_title = -1.0
     _dash_exit_timer = 0.0
     _dash_visual_time = 0.0
     _was_dashing = False
@@ -179,31 +212,102 @@ def resume() -> None:
     pass
 
 
+def _pause_rect(idx: int) -> tuple[int, int, int, int]:
+    """일시정지 메뉴 버튼의 (left, bottom, right, top) 좌표를 반환합니다."""
+    cx = config.CANVAS_WIDTH // 2
+    top_y = config.CANVAS_HEIGHT // 2 + 55
+    btn_w, btn_h, gap = 340, 52, 16
+    cy = top_y - idx * (btn_h + gap)
+    return (cx - btn_w // 2, cy - btn_h // 2, cx + btn_w // 2, cy + btn_h // 2)
+
+
+def _toggle_pause() -> None:
+    """일시정지 상태를 토글하고 커서 표시를 전환합니다."""
+    global _is_paused, _pause_idx
+    _is_paused = not _is_paused
+    _pause_idx = 0
+    if _is_paused:
+        pico2d.show_cursor()
+    else:
+        pico2d.hide_cursor()
+
+
+def _execute_pause_item(idx: int) -> None:
+    """일시정지 메뉴 항목을 실행합니다."""
+    global _is_paused, _returning_to_title
+    if idx == 0:
+        _toggle_pause()
+    elif idx == 1:
+        _is_paused = False
+        restart(current_stage_index)
+    elif idx == 2:
+        _is_paused = False
+        _returning_to_title = 0.22
+    elif idx == 3:
+        game_framework.quit()
+
+
 def handle_events() -> None:
-    """사용자 입력 이벤트 처리 (ESC 종료, F11 전체화면, F1 리셋, 클리어/게임오버 재시작 및 플레이어 입력 전달)"""
-    global player, cursor
+    """사용자 입력 이벤트 처리 (ESC 일시정지, F11 전체화면, F1 리셋, 클리어/게임오버 및 플레이어 입력 전달)"""
+    global player, cursor, _pause_idx, _returning_to_title
     events = pico2d.get_events()
     for event in events:
         if event.type == SDL_QUIT:
             game_framework.quit()
             continue
 
+        if _returning_to_title >= 0.0:
+            continue
+
         if event.type == SDL_KEYDOWN:
-            if event.key == SDLK_ESCAPE:
-                game_framework.quit()
-                continue
-            elif event.key == SDLK_F11:
+            if event.key == SDLK_F11:
                 game_framework.toggle_fullscreen()
                 continue
             elif event.key == SDLK_F1:
                 restart(current_stage_index)
                 continue
-            elif stage_state == 'GAME_OVER' and event.key in (SDLK_SPACE, SDLK_RETURN, SDLK_r):
+            elif event.key == SDLK_ESCAPE:
+                if stage_state in ('GAME_OVER', 'ALL_CLEAR'):
+                    _returning_to_title = 0.22
+                elif stage_state == 'PLAYING':
+                    _toggle_pause()
+                continue
+
+            if _is_paused:
+                if event.key in (SDLK_UP, SDLK_w):
+                    _pause_idx = (_pause_idx - 1) % len(_PAUSE_ITEMS)
+                elif event.key in (SDLK_DOWN, SDLK_s):
+                    _pause_idx = (_pause_idx + 1) % len(_PAUSE_ITEMS)
+                elif event.key in (SDLK_SPACE, SDLK_RETURN):
+                    _execute_pause_item(_pause_idx)
+                    return
+                continue
+
+            if stage_state == 'GAME_OVER' and event.key in (SDLK_SPACE, SDLK_RETURN, SDLK_r):
                 restart(current_stage_index)
                 continue
             elif stage_state == 'ALL_CLEAR' and event.key in (SDLK_SPACE, SDLK_RETURN, SDLK_r):
                 restart(0)
                 continue
+
+        if _is_paused:
+            if event.type == SDL_MOUSEMOTION:
+                mx = float(event.x)
+                my = float(config.CANVAS_HEIGHT - 1 - event.y)
+                for idx in range(len(_PAUSE_ITEMS)):
+                    l, b, r, t = _pause_rect(idx)
+                    if l <= mx <= r and b <= my <= t:
+                        _pause_idx = idx
+                        break
+            elif event.type == SDL_MOUSEBUTTONDOWN and event.button == SDL_BUTTON_LEFT:
+                mx = float(event.x)
+                my = float(config.CANVAS_HEIGHT - 1 - event.y)
+                for idx in range(len(_PAUSE_ITEMS)):
+                    l, b, r, t = _pause_rect(idx)
+                    if l <= mx <= r and b <= my <= t:
+                        _execute_pause_item(idx)
+                        return
+            continue
 
         # 커서 위치 갱신
         if cursor:
@@ -222,10 +326,26 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
     """월드 엔티티 상태 갱신, 충돌 처리 및 스테이지 진행 상태 판정"""
     global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign
     global _dash_streak_phase, _dash_visual_time, _was_dashing, _prev_dash_timer
-    global stage_state, _stage_banner_timer, _stage_transition_timer
+    global stage_state, _stage_transition_timer, _stage_elapsed, _total_clear_time
+    global _fade_in_timer, _death_overlay_timer, _returning_to_title
 
-    if _stage_banner_timer > 0.0:
-        _stage_banner_timer = max(0.0, _stage_banner_timer - unscaled_dt)
+    if _returning_to_title >= 0.0:
+        _returning_to_title -= unscaled_dt
+        if _returning_to_title <= 0.0:
+            from scenes import title_scene
+            game_framework.change_scene(title_scene)
+        return
+
+    if _fade_in_timer > 0.0:
+        _fade_in_timer = max(0.0, _fade_in_timer - unscaled_dt)
+
+    if _is_paused:
+        return
+
+    if stage_state == 'PLAYING':
+        _stage_elapsed += unscaled_dt
+    elif stage_state == 'GAME_OVER':
+        _death_overlay_timer = min(0.35, _death_overlay_timer + unscaled_dt)
 
     if stage_state == 'STAGE_CLEAR':
         _stage_transition_timer -= unscaled_dt
@@ -366,9 +486,11 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
     if stage_state == 'PLAYING':
         if player is not None and player.hp <= 0.0:
             stage_state = 'GAME_OVER'
+            _death_overlay_timer = 0.0
             game_framework.set_time_scale(1.0)
         elif enemies and all(getattr(e, 'is_dead', False) or getattr(e, 'hp', 0.0) <= 0.0 for e in enemies):
             game_framework.set_time_scale(1.0)
+            _total_clear_time += _stage_elapsed
             stages = _load_stages_data()
             if current_stage_index + 1 < len(stages):
                 stage_state = 'STAGE_CLEAR'
@@ -546,55 +668,106 @@ def _shift_world_objects(dx: int, dy: int) -> None:
                     img[1] += dy
 
 
+def _draw_pause_menu() -> None:
+    """ESC 일시정지 오버레이 및 인터랙티브 메뉴 렌더링"""
+    cx = config.CANVAS_WIDTH // 2
+    cy = config.CANVAS_HEIGHT // 2
+    bar = image_manager.get_image('cinema_bar')
+    if bar is not None:
+        bar.opacify(0.68)
+        bar.draw(cx, cy, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
+        bar.opacify(1.0)
+
+    pico2d.draw_rectangle(cx - 230, cy - 205, cx + 230, cy + 195, r=12, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(cx - 230, cy - 205, cx + 230, cy + 195, r=0, g=230, b=255, filled=False)
+    if _font_banner is not None:
+        _font_banner.draw(cx - 108, cy + 140, 'PAUSED', (140, 248, 255))
+
+    for idx, label in enumerate(_PAUSE_ITEMS):
+        l, b, r, t = _pause_rect(idx)
+        if idx == _pause_idx:
+            pico2d.draw_rectangle(l, b, r, t, r=20, g=40, b=60, filled=True)
+            pico2d.draw_rectangle(l, b, r, t, r=0, g=235, b=255, filled=False)
+            pico2d.draw_rectangle(l, b, l + 6, t, r=120, g=250, b=255, filled=True)
+            color = (225, 255, 255)
+            text = f'▶  {label}'
+        else:
+            pico2d.draw_rectangle(l, b, r, t, r=16, g=20, b=32, filled=True)
+            pico2d.draw_rectangle(l, b, r, t, r=50, g=75, b=95, filled=False)
+            color = (165, 185, 200)
+            text = f'    {label}'
+        if _font_sub is not None:
+            _font_sub.draw(l + 32, (b + t) // 2, text, color)
+
+
 def _draw_stage_ui() -> None:
-    """상단 중앙 스테이지 진행도 및 스테이지 시작/클리어/게임오버 배너 렌더링"""
+    """상단 중앙 스테이지 진행도 및 클리어/게임오버 배너 렌더링"""
     stages = _load_stages_data()
     total = max(1, len(stages))
     stage_num = current_stage_index + 1
-    stage_name = stages[current_stage_index].get('name', f'STAGE {stage_num}') if stages else f'STAGE {stage_num}'
     alive_count = sum(1 for e in enemies if not getattr(e, 'is_dead', False) and getattr(e, 'hp', 0.0) > 0.0)
 
     cx = config.CANVAS_WIDTH // 2
+    cy = config.CANVAS_HEIGHT // 2
     top_y = config.CANVAS_HEIGHT - 34
 
-    # 상단 중앙 스테이지 정보 바
-    pico2d.draw_rectangle(cx - 190, top_y - 18, cx + 190, top_y + 18, r=14, g=16, b=26, filled=True)
-    pico2d.draw_rectangle(cx - 190, top_y - 18, cx + 190, top_y + 18, r=0, g=220, b=245, filled=False)
+    # 상단 중앙 스테이지 정보 바 (진행도 + 남은 적 + 경과 시간)
+    pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=14, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=0, g=220, b=245, filled=False)
     if _font_hud is not None:
-        _font_hud.draw(cx - 165, top_y, f'STAGE {stage_num} / {total}   |   남은 적 {alive_count}', (225, 250, 255))
-
-    cy = config.CANVAS_HEIGHT // 2
-    if stage_state == 'PLAYING' and _stage_banner_timer > 0.0:
-        pico2d.draw_rectangle(cx - 320, cy + 210, cx + 320, cy + 290, r=12, g=14, b=22, filled=True)
-        pico2d.draw_rectangle(cx - 320, cy + 210, cx + 320, cy + 290, r=0, g=235, b=255, filled=False)
-        if _font_sub is not None:
-            _font_sub.draw(cx - 220, cy + 250, stage_name, (180, 250, 255))
-        return
+        _font_hud.draw(
+            cx - 210, top_y,
+            f'STAGE {stage_num} / {total}   |   적 {alive_count}   |   {_stage_elapsed:.1f}s',
+            (225, 250, 255),
+        )
 
     if stage_state == 'STAGE_CLEAR':
-        pico2d.draw_rectangle(0, cy - 95, config.CANVAS_WIDTH, cy + 95, r=10, g=14, b=22, filled=True)
-        pico2d.draw_line(0, cy + 95, config.CANVAS_WIDTH, cy + 95, r=0, g=240, b=255)
-        pico2d.draw_line(0, cy - 95, config.CANVAS_WIDTH, cy - 95, r=0, g=240, b=255)
+        bar = image_manager.get_image('cinema_bar')
+        if bar is not None:
+            bar.opacify(0.55)
+            bar.draw(cx, cy, config.CANVAS_WIDTH, 200)
+            bar.opacify(1.0)
+        pico2d.draw_line(0, cy + 100, config.CANVAS_WIDTH, cy + 100, r=0, g=240, b=255)
+        pico2d.draw_line(0, cy - 100, config.CANVAS_WIDTH, cy - 100, r=0, g=240, b=255)
         if _font_banner is not None:
-            _font_banner.draw(cx - 185, cy + 22, 'STAGE CLEAR', (120, 250, 255))
+            _font_banner.draw(cx - 185, cy + 28, 'STAGE CLEAR', (120, 250, 255))
         if _font_sub is not None:
-            _font_sub.draw(cx - 140, cy - 42, '다음 스테이지로 이동...', (220, 235, 245))
+            _font_sub.draw(cx - 190, cy - 40, f'클리어 타임 {_stage_elapsed:.2f}s  ·  다음 스테이지로...', (220, 240, 250))
     elif stage_state == 'GAME_OVER':
-        pico2d.draw_rectangle(0, cy - 110, config.CANVAS_WIDTH, cy + 110, r=20, g=8, b=14, filled=True)
-        pico2d.draw_line(0, cy + 110, config.CANVAS_WIDTH, cy + 110, r=245, g=65, b=85)
-        pico2d.draw_line(0, cy - 110, config.CANVAS_WIDTH, cy - 110, r=245, g=65, b=85)
-        if _font_banner is not None:
-            _font_banner.draw(cx - 170, cy + 26, 'GAME OVER', (255, 90, 110))
-        if _font_sub is not None:
-            _font_sub.draw(cx - 210, cy - 44, 'SPACE / R / F1 : 현재 스테이지 재도전', (245, 225, 230))
+        ink = image_manager.get_image('death_ink')
+        fade_k = max(0.0, min(1.0, _death_overlay_timer / 0.35))
+        if ink is not None and player is not None:
+            ink.opacify(0.75 * fade_k)
+            ink.draw(int(player.x), int(player.y), 220, 220)
+            ink.opacify(1.0)
+        if _death_overlay_timer >= 0.15:
+            bar = image_manager.get_image('cinema_bar')
+            if bar is not None:
+                bar.opacify(0.72 * fade_k)
+                bar.draw(cx, cy, config.CANVAS_WIDTH, 220)
+                bar.opacify(1.0)
+            pico2d.draw_line(0, cy + 110, config.CANVAS_WIDTH, cy + 110, r=245, g=65, b=85)
+            pico2d.draw_line(0, cy - 110, config.CANVAS_WIDTH, cy - 110, r=245, g=65, b=85)
+            if _font_banner is not None:
+                _font_banner.draw(cx - 170, cy + 28, 'GAME OVER', (255, 90, 110))
+            if _font_sub is not None:
+                _font_sub.draw(cx - 255, cy - 44, 'SPACE / R / F1 : 재도전   |   ESC : 타이틀로', (245, 225, 230))
     elif stage_state == 'ALL_CLEAR':
-        pico2d.draw_rectangle(0, cy - 115, config.CANVAS_WIDTH, cy + 115, r=10, g=18, b=26, filled=True)
-        pico2d.draw_line(0, cy + 115, config.CANVAS_WIDTH, cy + 115, r=80, g=255, b=230)
-        pico2d.draw_line(0, cy - 115, config.CANVAS_WIDTH, cy - 115, r=80, g=255, b=230)
+        bar = image_manager.get_image('cinema_bar')
+        if bar is not None:
+            bar.opacify(0.76)
+            bar.draw(cx, cy, config.CANVAS_WIDTH, 240)
+            bar.opacify(1.0)
+        pico2d.draw_line(0, cy + 120, config.CANVAS_WIDTH, cy + 120, r=80, g=255, b=230)
+        pico2d.draw_line(0, cy - 120, config.CANVAS_WIDTH, cy - 120, r=80, g=255, b=230)
         if _font_banner is not None:
-            _font_banner.draw(cx - 175, cy + 28, 'ALL CLEAR!', (120, 255, 235))
+            _font_banner.draw(cx - 175, cy + 36, 'ALL CLEAR!', (120, 255, 235))
         if _font_sub is not None:
-            _font_sub.draw(cx - 255, cy - 44, '모든 스테이지 정복 완료! (SPACE / R : 처음부터)', (230, 250, 255))
+            _font_sub.draw(
+                cx - 310, cy - 42,
+                f'총 클리어 타임 {_total_clear_time:.2f}s   |   SPACE / R : 처음부터   |   ESC : 타이틀',
+                (230, 250, 255),
+            )
 
 
 def draw() -> None:
@@ -625,6 +798,26 @@ def draw() -> None:
 
     # 4. 스테이지 진행도 및 클리어/게임오버 배너 렌더링
     _draw_stage_ui()
+
+    # 5. 일시정지 오버레이
+    if _is_paused:
+        _draw_pause_menu()
+
+    # 6. 부드러운 씬 페이드 인/아웃 전환
+    fade_alpha = 0.0
+    if _returning_to_title >= 0.0:
+        fade_alpha = max(0.0, min(1.0, 1.0 - _returning_to_title / 0.22))
+    elif stage_state == 'STAGE_CLEAR' and _stage_transition_timer < 0.35:
+        fade_alpha = max(0.0, min(1.0, 1.0 - _stage_transition_timer / 0.35))
+    elif _fade_in_timer > 0.0:
+        fade_alpha = max(0.0, min(1.0, _fade_in_timer / 0.30))
+
+    if fade_alpha > 0.01:
+        bar = image_manager.get_image('cinema_bar')
+        if bar is not None:
+            bar.opacify(fade_alpha)
+            bar.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
+            bar.opacify(1.0)
 
     pico2d.update_canvas()
 
