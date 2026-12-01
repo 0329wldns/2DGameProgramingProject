@@ -385,7 +385,9 @@ class Enemy:
             'sniper': 'enemy_sniper',
         }.get(getattr(self, 'enemy_type', ''))
         chaser_sheet = image_manager.get_image('enemy_chaser_sheet') if getattr(self, 'enemy_type', '') == 'chaser' else None
-        sprite_img = chaser_sheet or (image_manager.get_image(sprite_key) if sprite_key else None)
+        sniper_sheet = image_manager.get_image('enemy_sniper_sheet') if getattr(self, 'enemy_type', '') == 'sniper' else None
+        active_sheet = chaser_sheet or sniper_sheet
+        sprite_img = active_sheet or (image_manager.get_image(sprite_key) if sprite_key else None)
         if chaser_sheet is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
             c_state = getattr(self, 'chaser_state', 0)
@@ -401,6 +403,23 @@ class Enemy:
             row_bottom = (1 - (frame_idx // 4)) * 64
             draw_sz = int(round(64 * config.PIXEL_SCALE))
             chaser_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_sz, draw_sz)
+        elif sniper_sheet is not None:
+            flip = 'h' if self.dir_x < 0.0 else ''
+            s_state = getattr(self, 'sniper_state', 0)
+            if s_state == getattr(self, 'STATE_AIMING', 1):
+                frame_idx = 4
+            elif s_state == getattr(self, 'STATE_LOCKED', 2):
+                frame_idx = 5
+            else:
+                elapsed_cd = getattr(self, 'cooldown_duration', 1.6) - getattr(self, 'state_timer', 1.6)
+                if 0.0 <= elapsed_cd < 0.22:
+                    frame_idx = 6 if elapsed_cd < 0.11 else 7
+                else:
+                    frame_idx = int(getattr(self, '_anim_time', 0.0) * 6.0) % 4
+            col = frame_idx % 4
+            row_bottom = (1 - (frame_idx // 4)) * 64
+            draw_sz = int(round(64 * config.PIXEL_SCALE))
+            sniper_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_sz, draw_sz)
         elif sprite_img is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
             target_h = 72.0
@@ -798,6 +817,8 @@ class Sniper(Enemy):
 
         if self.is_dead:
             return
+
+        self._anim_time = getattr(self, '_anim_time', 0.0) + scaled_dt
 
         # 플레이어와의 거리 계산 및 후퇴(Kiting) 기동
         if self.target is not None and not getattr(self.target, 'is_dead', False):
