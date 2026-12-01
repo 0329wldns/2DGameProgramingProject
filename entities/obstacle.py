@@ -145,7 +145,7 @@ class Obstacle:
         if pillar_img is not None:
             shadow_img = image_manager.get_image('shadow')
             if shadow_img is not None:
-                shadow_img.draw(int(self.x), int(self.bottom - 4), int(self.width + 24), 24)
+                shadow_img.draw(int(self.x), int(self.bottom - 2), int(self.width + 26), 28)
             pillar_img.draw(int(self.x), int(self.y), int(self.width), int(self.height))
             return
 

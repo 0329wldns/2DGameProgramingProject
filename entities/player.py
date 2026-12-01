@@ -682,8 +682,8 @@ class Player:
 
         shadow_img = image_manager.get_image('shadow')
         if shadow_img is not None:
-            shadow_w = 38 if self.state == STATE_ROLL else 48
-            shadow_img.draw(int(self.x), int(self.y - 28), shadow_w, 18)
+            shadow_w = 42 if self.state == STATE_ROLL else 52
+            shadow_img.draw(int(self.x), int(self.y - 33), shadow_w, 20)
 
         idle_sheet = image_manager.get_image('player_idle_sheet')
         run_sheet = image_manager.get_image('player_run_sheet')

@@ -105,6 +105,10 @@ class Shuriken:
         """수리검 시각화 (영혼 쿠나이 스프라이트 회전 렌더링, 미로드 시 청록 다이아몬드 폴백)"""
         img = image_manager.get_image('kunai')
         if img is not None:
+            if self.state != STATE_EMBEDDED:
+                shadow_img = image_manager.get_image('shadow')
+                if shadow_img is not None:
+                    shadow_img.draw(int(self.x), int(self.y - 12), 18, 8)
             if self.state == STATE_FLYING:
                 self._draw_angle = math.atan2(self.dir_y, self.dir_x)
             elif self.state == STATE_RETURNING and self.owner is not None:

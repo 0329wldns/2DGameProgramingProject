@@ -371,8 +371,8 @@ class Enemy:
         # 0. 발밑 접촉 그림자 (Drop Shadow)
         shadow_img = image_manager.get_image('shadow')
         if shadow_img is not None:
-            shadow_w = 56 if getattr(self, 'enemy_type', '') == 'shielder' else 46
-            shadow_img.draw(int(self.x), int(self.y - 26), shadow_w, 18)
+            shadow_w = 60 if getattr(self, 'enemy_type', '') == 'shielder' else 50
+            shadow_img.draw(int(self.x), int(self.y - 33), shadow_w, 20)
 
         # 1. 적 본체 렌더링 (수묵 스프라이트 우선, 미등록 아키타입/미로드 시 붉은 사각형 폴백)
         left = int(self.x - self.radius)
