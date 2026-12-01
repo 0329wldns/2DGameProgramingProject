@@ -175,11 +175,11 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
         _dash_exit_dir_sign = -1.0 if player.dash_dir_x >= 0.0 else 1.0
         prog = min(1.0, _dash_exit_elapsed / max(1e-5, player.dash_duration))
         cur_burst = config.PLAYER_DASH_BURST_START + (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
-        _dash_streak_phase += scaled_dt * 11000.0 * cur_burst
+        _dash_streak_phase += scaled_dt * config.PLAYER_DASH_SPEED * cur_burst
     elif _dash_exit_timer > 0.0:
         _dash_exit_timer = max(0.0, _dash_exit_timer - unscaled_dt)
         _dash_exit_elapsed += unscaled_dt * 0.25
-        _dash_streak_phase += unscaled_dt * 1400.0
+        _dash_streak_phase += unscaled_dt * 900.0
 
     # 1. 모든 엔티티 위치 및 상태 갱신
     game_world.update(scaled_dt, unscaled_dt)
