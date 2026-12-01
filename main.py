@@ -7,13 +7,13 @@ MARK STRIKE 게임 루프 진입점.
 import pico2d
 import config
 import game_framework
-from scenes import play_scene
+from scenes import title_scene
 
 
 def main() -> None:
     pico2d.open_canvas(config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
     try:
-        game_framework.run(play_scene)
+        game_framework.run(title_scene)
     finally:
         pico2d.close_canvas()
 
