@@ -312,30 +312,48 @@ class Enemy:
         pico2d.draw_line(ix + offset, iy - offset, ix + offset, iy - offset + blen, r=r, g=g, b=b)
 
     def _draw_dash_aim_preview(self) -> None:
-        """돌진 타겟 호버 시 돌진 진입 및 관통 예상 궤적 Ray Line 시각화 (PRD 5.2절)"""
+        """돌진 타겟 호버 시 박힌 수리검 방향 기준 진입 지점 및 관통 도착 예상 궤적 시각화"""
         if self.target is None or getattr(self.target, 'is_dead', False):
             return
 
-        to_x = self.x - self.target.x
-        to_y = self.y - self.target.y
-        dist = math.hypot(to_x, to_y)
-        if dist <= 1e-4:
-            return
+        used_shuriken_dir = False
+        if self.embedded_shurikens:
+            last_s = self.embedded_shurikens[-1]
+            s_dx = float(getattr(last_s, 'dir_x', 0.0))
+            s_dy = float(getattr(last_s, 'dir_y', 0.0))
+            s_dist = math.hypot(s_dx, s_dy)
+            if s_dist > 1e-5:
+                dash_dir_x = s_dx / s_dist
+                dash_dir_y = s_dy / s_dist
+                used_shuriken_dir = True
 
-        dash_dir_x = to_x / dist
-        dash_dir_y = to_y / dist
+        if not used_shuriken_dir:
+            to_x = self.x - self.target.x
+            to_y = self.y - self.target.y
+            dist = math.hypot(to_x, to_y)
+            if dist <= 1e-4:
+                return
+            dash_dir_x = to_x / dist
+            dash_dir_y = to_y / dist
+
         dash_dist = getattr(self.target, 'dash_distance', config.PLAYER_DASH_DISTANCE)
+        p_radius = getattr(self.target, 'radius', config.PLAYER_RADIUS)
+        entry_offset = (self.radius + 18.0) if used_shuriken_dir else 0.0
+        entry_x = max(p_radius, min(config.CANVAS_WIDTH - p_radius, self.x - dash_dir_x * entry_offset))
+        entry_y = max(p_radius, min(config.CANVAS_HEIGHT - p_radius, self.y - dash_dir_y * entry_offset))
 
-        # 1. 플레이어 -> 적 진입 접근선 (Cyan/White)
-        pico2d.draw_line(int(self.target.x), int(self.target.y), int(self.x), int(self.y), r=0, g=180, b=220)
+        dest_x = int(max(p_radius, min(config.CANVAS_WIDTH - p_radius, entry_x + dash_dir_x * dash_dist)))
+        dest_y = int(max(p_radius, min(config.CANVAS_HEIGHT - p_radius, entry_y + dash_dir_y * dash_dist)))
 
-        # 2. 적 -> 관통 도착 지점 일섬 궤적 Ray Line (Bright Cyan)
-        dest_x = int(self.x + dash_dir_x * dash_dist)
-        dest_y = int(self.y + dash_dir_y * dash_dist)
-        pico2d.draw_line(int(self.x), int(self.y), dest_x, dest_y, r=0, g=255, b=255)
+        # 1. 진입 지점 -> 관통 도착 지점 일섬 궤적 Ray Line (Bright Cyan)
+        pico2d.draw_line(int(entry_x), int(entry_y), dest_x, dest_y, r=0, g=255, b=255)
 
-        # 3. 도착 지점 랜딩 마커 (청록색 사각형)
-        pico2d.draw_rectangle(dest_x - 4, dest_y - 4, dest_x + 4, dest_y + 4, r=0, g=255, b=255, filled=True)
+        # 3. 도착 지점 다이아몬드 랜딩 마커
+        r_m = 6
+        pico2d.draw_line(dest_x, dest_y + r_m, dest_x + r_m, dest_y, r=0, g=255, b=255)
+        pico2d.draw_line(dest_x + r_m, dest_y, dest_x, dest_y - r_m, r=0, g=255, b=255)
+        pico2d.draw_line(dest_x, dest_y - r_m, dest_x - r_m, dest_y, r=0, g=255, b=255)
+        pico2d.draw_line(dest_x - r_m, dest_y, dest_x, dest_y + r_m, r=0, g=255, b=255)
 
     def draw(self) -> None:
         """적 본체, 접촉 그림자, 락온 브래킷, 스택 및 처형 마커 렌더링"""
@@ -694,17 +712,21 @@ class SniperBullet:
         iy = int(self.y)
         ir = int(self.radius)
 
-        # 고속 붉은색 예광탄(Tracer) 시각화 (진홍색 헤드 + 주황 잔상 꼬리선)
+        arrow_img = image_manager.get_image('sniper_arrow')
+        if arrow_img is not None:
+            angle = math.atan2(self.dir_y, self.dir_x)
+            arrow_img.composite_draw(angle, '', ix, iy, 36, 18)
+            return
+
+        # 폴백: 고속 붉은색 예광탄(Tracer) 시각화 (진홍색 헤드 + 주황 잔상 꼬리선)
         tail_len = 28.0
         tail_x = int(self.x - self.dir_x * tail_len)
         tail_y = int(self.y - self.dir_y * tail_len)
 
-        # 꼬리 잔상선
         pico2d.draw_line(tail_x, tail_y, ix, iy, r=255, g=60, b=40)
         pico2d.draw_line(tail_x, tail_y + 1, ix, iy + 1, r=255, g=120, b=50)
         pico2d.draw_line(tail_x, tail_y - 1, ix, iy - 1, r=255, g=120, b=50)
 
-        # 탄두 발광 코어
         pico2d.draw_rectangle(ix - ir, iy - ir, ix + ir, iy + ir, r=255, g=30, b=30, filled=True)
         pico2d.draw_rectangle(ix - 2, iy - 2, ix + 2, iy + 2, r=255, g=255, b=200, filled=True)
 
@@ -1111,18 +1133,19 @@ class Chaser(Enemy):
         c2_y = int(self.y + self.dir_y * claw_len + ty * claw_span)
 
         if self.chaser_state == self.STATE_WINDUP:
-            # 공격 예비 동작: 발톱이 번쩍이는 황금/노란색 경고 발광
-            cr, cg, cb = 255, 230, 40
-            pico2d.draw_rectangle(c1_x - 3, c1_y - 3, c1_x + 3, c1_y + 3, r=cr, g=cg, b=cb, filled=True)
-            pico2d.draw_rectangle(c2_x - 3, c2_y - 3, c2_x + 3, c2_y + 3, r=cr, g=cg, b=cb, filled=True)
-            pico2d.draw_line(ix, iy, c1_x, c1_y, r=cr, g=cg, b=cb)
-            pico2d.draw_line(ix, iy, c2_x, c2_y, r=cr, g=cg, b=cb)
+            # 공격 예비 동작: 날카로운 황금빛 돌격 예고 V자 섬광 (사각형 제거)
+            cr, cg, cb = 255, 230, 70
+            tip_x = int(self.x + self.dir_x * (claw_len + 8.0))
+            tip_y = int(self.y + self.dir_y * (claw_len + 8.0))
+            pico2d.draw_line(c1_x, c1_y, tip_x, tip_y, r=cr, g=cg, b=cb)
+            pico2d.draw_line(c2_x, c2_y, tip_x, tip_y, r=cr, g=cg, b=cb)
         elif self.chaser_state == self.STATE_STRIKE:
             # 타격 순간: 진홍색 참격 궤적
-            cr, cg, cb = 255, 50, 50
-            pico2d.draw_line(c1_x, c1_y, c2_x, c2_y, r=255, g=100, b=100)
-            pico2d.draw_line(c1_x, c1_y, int(self.x + self.dir_x * (claw_len + 10.0)), int(self.y + self.dir_y * (claw_len + 10.0)), r=255, g=50, b=50)
-            pico2d.draw_line(c2_x, c2_y, int(self.x + self.dir_x * (claw_len + 10.0)), int(self.y + self.dir_y * (claw_len + 10.0)), r=255, g=50, b=50)
+            tip_x = int(self.x + self.dir_x * (claw_len + 12.0))
+            tip_y = int(self.y + self.dir_y * (claw_len + 12.0))
+            pico2d.draw_line(c1_x, c1_y, tip_x, tip_y, r=255, g=60, b=60)
+            pico2d.draw_line(c2_x, c2_y, tip_x, tip_y, r=255, g=60, b=60)
+            pico2d.draw_line(c1_x, c1_y, c2_x, c2_y, r=255, g=140, b=110)
         elif image_manager.get_image('enemy_chaser') is None:
             # 폴백(도형 모드)에서만 정적 주황 발톱 라인 표시
             cr, cg, cb = 240, 120, 30

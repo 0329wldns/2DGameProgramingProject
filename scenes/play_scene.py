@@ -76,13 +76,13 @@ def init() -> None:
         game_world.add_object(c, game_world.LAYER_ENEMY)
         return c
 
-    # 1. 전술적 반사용 기둥(장애물) 배치
+    # 1. 전술적 반사용 기둥(장애물) 배치 (1:1 도트 비율 일치)
     # - 중앙 엄폐 기둥: 직사 사선을 차단하여 상하 외벽 반사를 유도하고 저격 레이저를 엄폐
-    spawn_obstacle(x=720.0, y=540.0, w=80.0, h=320.0)
+    spawn_obstacle(x=720.0, y=540.0, w=114.0, h=238.0)
     # - 상단 전술 반사 기둥: 천장 및 상단 외벽 도탄 궤적으로 배후 침투 유도
-    spawn_obstacle(x=1260.0, y=800.0, w=180.0, h=60.0)
+    spawn_obstacle(x=1260.0, y=800.0, w=180.0, h=80.0)
     # - 하단 전술 반사 기둥: 바닥 및 하단 외벽 도탄 궤적으로 배후 침투 유도
-    spawn_obstacle(x=1260.0, y=280.0, w=180.0, h=60.0)
+    spawn_obstacle(x=1260.0, y=280.0, w=180.0, h=80.0)
 
     # 2. 적 3종(추격병·방패병·저격병) 전술 포메이션 배치
     # [전위 기동대] 고속 돌격 추격병(Chaser) 2기: 플레이어에게 고속 접근 및 불릿타임 시동 징검다리 (HP 50)
@@ -262,45 +262,139 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                     obj.destroy()
 
 
-def _draw_bullet_time_hud(p: Player) -> None:
-    """불릿타임 진입 시 화면 상단 중앙에 표시되는 시네마틱 타이머 바 HUD (PRD 3.4절)"""
-    if p.bullet_time_duration <= 0.0:
+def _draw_player_hud(p: Player) -> None:
+    """좌상단 세피리아풍 픽셀 체력바 + 혼령 쿠나이 탄창 HUD"""
+    hud_x = 152
+    hud_y = config.CANVAS_HEIGHT - 36
+    hp_frame = image_manager.get_image('hud_hp_frame')
+    hp_fill = image_manager.get_image('hud_hp_fill')
+    kunai_on = image_manager.get_image('hud_kunai_on')
+    kunai_off = image_manager.get_image('hud_kunai_off')
+
+    hp_ratio = max(0.0, min(1.0, p.hp / max(1e-5, p.max_hp)))
+    if hp_frame is not None:
+        hp_frame.draw(hud_x, hud_y, 240, 30)
+        if hp_fill is not None and hp_ratio > 0.0:
+            fill_w = max(1, int(round(hp_fill.w * hp_ratio)))
+            fill_left = hud_x - 120 + 30
+            hp_fill.clip_draw_to_origin(0, 0, fill_w, hp_fill.h, fill_left, hud_y - 6)
+
+    if kunai_on is not None and kunai_off is not None:
+        start_kx = 70
+        ky = hud_y - 32
+        for i in range(p.max_ammo):
+            icon = kunai_on if i < p.current_ammo else kunai_off
+            icon.draw(start_kx + i * 24, ky, 16, 26)
+
+
+def _compute_cinematic_slant(dx: float, dy: float) -> float:
+    """대시 방향에 맞춰 화면 양 끝까지 끊기지 않는 사선 기울기(±2.5°~±3.7°) 계산"""
+    if math.hypot(dx, dy) < 1e-4:
+        return 0.045
+    fx = abs(dx)
+    fy = -dy if dx < 0.0 else dy
+    angle = math.atan2(fy, max(1e-4, fx))
+    # 1920px 가로폭 기준 양 끝이 화면 밖으로 끊기지 않도록 config.CINEMATIC_MAX_SLANT_RAD 이내로 유지
+    max_slant = config.CINEMATIC_MAX_SLANT_RAD
+    angle = max(-max_slant, min(max_slant, angle * 0.14))
+    if abs(angle) < 0.04:
+        angle = 0.04 if fy >= 0.0 else -0.04
+    return angle
+
+
+def _draw_cinematic_overlay(p: Player) -> None:
+    """불릿타임 & 일섬 돌진 시 시야를 가리지 않는 반투명 사선 레터박스 + 스피드 라인 연출"""
+    is_dash = (p.state == STATE_DASH)
+    is_bt = (p.state == STATE_BULLET_TIME)
+    if not (is_dash or is_bt):
         return
 
-    ratio = max(0.0, min(1.0, p.bullet_time_timer / p.bullet_time_duration))
-    cx = config.CANVAS_WIDTH / 2.0
-    cy = config.CANVAS_HEIGHT - 36.0
-    bar_w = 340.0
-    bar_h = 8.0
+    if is_dash:
+        dur = max(1e-5, p.dash_duration)
+        elapsed = max(0.0, dur - p.dash_timer)
+        snap = min(1.0, (elapsed / dur) * 5.0)
+        fade_out = 1.0 if p.dash_timer > dur * 0.2 else max(0.25, p.dash_timer / (dur * 0.2))
+        intensity = snap * fade_out
+        theta = _compute_cinematic_slant(p.dash_dir_x, p.dash_dir_y)
+        # 얇은 쪽 끝도 최소 8px 이상 화면 안에 걸치도록 중앙 여백 보장
+        min_inset = 960.0 * math.tan(abs(theta)) + 8.0
+        inset = max(min_inset, config.CINEMATIC_DASH_INSET) * intensity
+        bar_alpha = config.CINEMATIC_DASH_BAR_ALPHA * intensity
+        v_alpha = 0.68 * intensity
+        streak_count = config.CINEMATIC_SPEEDLINE_COUNT
+        streak_speed = 14000.0
+    else:
+        if p.bullet_time_duration <= 0.0:
+            return
+        ratio = max(0.0, min(1.0, p.bullet_time_timer / p.bullet_time_duration))
+        elapsed = max(0.0, p.bullet_time_duration - p.bullet_time_timer)
+        enter_t = min(1.0, elapsed / 0.12)
+        enter_ease = 1.0 - (1.0 - enter_t) * (1.0 - enter_t)
+        exit_scale = 1.0 if ratio > 0.25 else (0.18 + 0.82 * (ratio / 0.25))
+        intensity = enter_ease * exit_scale
+        # 불릿타임 중에는 마우스 움직임에 따라 프레임이 흔들리지 않도록 고정 사선각 유지
+        theta = 0.042
+        inset = 46.0 * intensity
+        bar_alpha = 0.42 * intensity
+        v_alpha = (0.82 * enter_ease) if ratio > 0.25 else (0.50 + 0.30 * abs(math.sin(p.bullet_time_timer * 18.0))) * exit_scale
+        streak_count = 8
+        streak_speed = 650.0
 
-    left = int(cx - bar_w / 2.0)
-    right = int(cx + bar_w / 2.0)
-    bottom = int(cy - bar_h / 2.0)
-    top = int(cy + bar_h / 2.0)
+    # 1. 극적인 심해·청록 비네팅 (산데비스탄 돌진 & 불릿타임 심리스 연결)
+    vignette = image_manager.get_image('bullet_time_vignette')
+    if vignette is not None:
+        vignette.opacify(max(0.0, min(1.0, v_alpha)))
+        vignette.draw(config.CANVAS_WIDTH // 2, config.CANVAS_HEIGHT // 2, config.CANVAS_WIDTH, config.CANVAS_HEIGHT)
+        vignette.opacify(1.0)
 
-    # 1. 배경 바 (Dark Slate)
-    pico2d.draw_rectangle(left, bottom, right, top, r=15, g=25, b=38)
-
-    # 2. 잔여 시간 채움 바 (25% 미만 잔여 시 경고 주황색 플래시, 평상시 형광 청록색)
-    fill_w = bar_w * ratio
-    if fill_w > 0:
-        if ratio > 0.25:
-            r, g, b = 0, 255, 255
+    # 2. 사선 각도를 따라 화면 상·하단 경계를 스치는 스피드 라인
+    ux, uy = math.cos(theta), math.sin(theta)
+    nx, ny = -uy, ux
+    cx = config.CANVAS_WIDTH * 0.5
+    H = float(config.CANVAS_HEIGHT)
+    for i in range(streak_count):
+        side = 1.0 if (i % 2 == 0) else -1.0
+        band_offset = 18.0 + ((i * 37) % 110)
+        line_len = (160.0 + ((i * 73) % 240)) if is_dash else (90.0 + ((i * 53) % 130))
+        travel = ((elapsed * streak_speed + i * 313.0) % 2600.0) - 1300.0
+        base_y = (H - inset - band_offset) if side > 0 else (inset + band_offset)
+        sx = cx + ux * travel
+        sy = base_y + uy * travel
+        ex = sx + ux * line_len
+        ey = sy + uy * line_len
+        if is_dash and i % 3 == 0:
+            lr, lg, lb = 230, 255, 255
         else:
-            r, g, b = 255, 170, 30
-        pico2d.draw_rectangle(left, bottom, int(left + fill_w), top, r=r, g=g, b=b, filled=True)
+            lr, lg, lb = 40, 225, 255
+        pico2d.draw_line(int(sx), int(sy), int(ex), int(ey), r=lr, g=lg, b=lb)
+        if is_dash:
+            pico2d.draw_line(int(sx + nx), int(sy + ny), int(ex + nx), int(ey + ny), r=lr, g=lg, b=lb)
 
-    # 3. 네온 발광 테두리
-    pico2d.draw_rectangle(left - 2, bottom - 2, right + 2, top + 2, r=0, g=200, b=240)
+    # 3. 반투명 사선 검은 시네마틱 프레임 (상단/하단 회전 바 + 청록 림라인)
+    cinema_bar = image_manager.get_image('cinema_bar')
+    if cinema_bar is not None and inset > 1.0:
+        bar_w, bar_h = 2800, 320
+        half_h = bar_h * 0.5
+        cinema_bar.opacify(max(0.0, min(1.0, bar_alpha)))
+        top_cx = cx - math.sin(theta) * half_h
+        top_cy = (H - inset) + math.cos(theta) * half_h
+        cinema_bar.composite_draw(theta, '', int(top_cx), int(top_cy), bar_w, bar_h)
 
-    # 4. 좌우 날개 브래킷 < [   ] >
-    pico2d.draw_line(left - 12, int(cy), left - 5, int(cy + 6), r=0, g=255, b=255)
-    pico2d.draw_line(left - 12, int(cy), left - 5, int(cy - 6), r=0, g=255, b=255)
-    pico2d.draw_line(right + 12, int(cy), right + 5, int(cy + 6), r=0, g=255, b=255)
-    pico2d.draw_line(right + 12, int(cy), right + 5, int(cy - 6), r=0, g=255, b=255)
+        bot_cx = cx + math.sin(theta) * half_h
+        bot_cy = inset - math.cos(theta) * half_h
+        cinema_bar.composite_draw(theta, 'v', int(bot_cx), int(bot_cy), bar_w, bar_h)
+        cinema_bar.opacify(1.0)
 
-    # 5. 하단 중앙 다이아몬드 포인트
-    pico2d.draw_rectangle(int(cx - 3), bottom - 6, int(cx + 3), bottom, r=0, g=255, b=255, filled=True)
+    # 4. 불릿타임 중 느리게 부유하는 청록 영혼 불티
+    if is_bt:
+        for idx in range(12):
+            seed_x = ((idx * 317 + 131) % 1760) + 80
+            seed_y = ((idx * 193 + 97) % 820) + 130
+            drift_x = math.sin(elapsed * 1.4 + idx * 1.7) * 14.0
+            drift_y = elapsed * (10.0 + (idx % 3) * 5.0)
+            mx = int(seed_x + drift_x)
+            my = int((seed_y + drift_y - 120) % 840 + 120)
+            pico2d.draw_rectangle(mx - 1, my - 1, mx + 1, my + 1, r=120, g=245, b=255, filled=True)
 
 
 def draw() -> None:
@@ -319,9 +413,13 @@ def draw() -> None:
     # 2. 게임 월드 객체 렌더링 (장애물, 플레이어, 적, 수리검, UI)
     game_world.render()
 
-    # 3. 불릿타임 상단 전역 타이머 바 HUD 렌더링 (PRD 3.4절)
-    if player and getattr(player, 'state', None) == STATE_BULLET_TIME:
-        _draw_bullet_time_hud(player)
+    # 2-1. 좌상단 세피리아풍 체력바 & 탄창 HUD 렌더링
+    if player is not None:
+        _draw_player_hud(player)
+
+    # 3. 불릿타임 & 일섬 돌진 시 림버스풍 사선 시네마틱 오버레이 렌더링
+    if player and getattr(player, 'state', None) in (STATE_BULLET_TIME, STATE_DASH):
+        _draw_cinematic_overlay(player)
 
     pico2d.update_canvas()
 

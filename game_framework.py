@@ -34,6 +34,14 @@ shake_intensity: float = 0.0
 shake_offset_x: float = 0.0
 shake_offset_y: float = 0.0
 
+kick_timer: float = 0.0
+kick_duration: float = 0.0
+kick_dir_x: float = 0.0
+kick_dir_y: float = 0.0
+kick_strength: float = 0.0
+kick_offset_x: float = 0.0
+kick_offset_y: float = 0.0
+
 # 가상 논리 해상도 및 전체화면 상태 (PRD 1절: 1280x720 16:9 고정)
 logical_width: int = config.CANVAS_WIDTH
 logical_height: int = config.CANVAS_HEIGHT
@@ -97,15 +105,41 @@ def start_screen_shake(
     shake_intensity = max(shake_intensity, intensity)
 
 
+def start_camera_kick(
+    dx: float,
+    dy: float,
+    strength: float = config.CAMERA_KICK_STRENGTH,
+    duration: float = config.CAMERA_KICK_DURATION,
+) -> None:
+    """돌진/처형 방향으로 화면이 순간 쏠렸다가 복귀하는 방향성 카메라 킥을 발동합니다."""
+    global kick_timer, kick_duration, kick_dir_x, kick_dir_y, kick_strength
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist > 1e-5:
+        kick_dir_x = dx / dist
+        kick_dir_y = dy / dist
+    else:
+        kick_dir_x, kick_dir_y = 1.0, 0.0
+    kick_strength = strength
+    kick_duration = duration
+    kick_timer = duration
+
+
 def reset_visual_effects() -> None:
     """씬 리셋 또는 종료 시 진동/히트스탑 이펙트를 초기화합니다."""
     global hit_stop_timer, shake_timer, shake_duration, shake_intensity, shake_offset_x, shake_offset_y
+    global kick_timer, kick_offset_x, kick_offset_y, kick_strength
+    global kick_timer, kick_duration, kick_strength, kick_offset_x, kick_offset_y
     hit_stop_timer = 0.0
     shake_timer = 0.0
     shake_duration = 0.0
     shake_intensity = 0.0
     shake_offset_x = 0.0
     shake_offset_y = 0.0
+    kick_timer = 0.0
+    kick_duration = 0.0
+    kick_strength = 0.0
+    kick_offset_x = 0.0
+    kick_offset_y = 0.0
     renderer = getattr(_pico2d_internal, 'renderer', None)
     if renderer is not None:
         default_rect = SDL_Rect(0, 0, logical_width, logical_height)
@@ -151,6 +185,7 @@ def run(start_scene: Any) -> None:
     """게임 메인 루프를 실행합니다."""
     global running, stack
     global hit_stop_timer, shake_timer, shake_duration, shake_intensity, shake_offset_x, shake_offset_y
+    global kick_timer, kick_offset_x, kick_offset_y, kick_strength
     running = True
 
     # 가상 해상도 스케일러 자동 초기화
@@ -184,6 +219,16 @@ def run(start_scene: Any) -> None:
             shake_offset_y = 0.0
             shake_intensity = 0.0
 
+        if kick_timer > 0.0:
+            kick_timer = max(0.0, kick_timer - unscaled_dt)
+            k_decay = (kick_timer / kick_duration) ** 2 if kick_duration > 0.0 else 0.0
+            kick_offset_x = kick_dir_x * kick_strength * k_decay
+            kick_offset_y = kick_dir_y * kick_strength * k_decay
+        else:
+            kick_offset_x = 0.0
+            kick_offset_y = 0.0
+            kick_strength = 0.0
+
         current_scene = stack[-1]
         current_scene.handle_events()
 
@@ -193,10 +238,12 @@ def run(start_scene: Any) -> None:
         else:
             current_scene.update(scaled_dt, unscaled_dt)
 
-        # 3. 화면 진동 뷰포트 오프셋 적용 후 씬 렌더링
+        # 3. 화면 진동 + 방향성 카메라 킥 뷰포트 오프셋 적용 후 씬 렌더링
+        total_ox = shake_offset_x + kick_offset_x
+        total_oy = shake_offset_y + kick_offset_y
         renderer = getattr(_pico2d_internal, 'renderer', None)
-        if renderer is not None and (shake_offset_x != 0.0 or shake_offset_y != 0.0):
-            view_rect = SDL_Rect(int(shake_offset_x), int(shake_offset_y), logical_width, logical_height)
+        if renderer is not None and (total_ox != 0.0 or total_oy != 0.0):
+            view_rect = SDL_Rect(int(total_ox), int(total_oy), logical_width, logical_height)
             SDL_RenderSetViewport(renderer, view_rect)
             current_scene.draw()
             default_rect = SDL_Rect(0, 0, logical_width, logical_height)

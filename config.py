@@ -1,68 +1,70 @@
 """
 config.py
 MARK STRIKE 게임 전역 설정 및 밸런스 상수 모듈 (Single Source of Truth).
-화면 해상도, 플레이어 기동 수치, 수리검 물리 및 전투 데미지 공식을 한곳에서 관리합니다.
+화면 해상도, 플레이어 기동 수치, 수리검 물리, 산데비스탄 불릿타임 및 시네마틱·타격감 연출 수치를 한곳에서 관리합니다.
 """
 
 # ==========================================
-# 1. 화면 및 프레임워크 설정 (PRD 1절)
+# 1. 화면 및 프레임워크 설정
 # ==========================================
 CANVAS_WIDTH: int = 1920
 CANVAS_HEIGHT: int = 1080
 TARGET_FPS: int = 120
+PIXEL_SCALE: float = 1.5                # 전 캐릭터·프롭 통일 도트 밀도 배율 (1.5x)
 
 # ==========================================
-# 2. 플레이어(Player) 기동 및 자원 설정 (PRD 2절, 3.1절)
+# 2. 플레이어(Player) 기동 및 애니메이션 설정
 # ==========================================
 PLAYER_RADIUS: float = 16.0
 PLAYER_MAX_HP: float = 100.0            # 플레이어 최대 체력
 PLAYER_MOVE_SPEED: float = 460.0        # 기본 8방향 이동 속도 (px/s)
-PLAYER_MAX_AMMO: int = 5                # 최대 수리검 소지 탄창 수 (밸런스 조정 가능)
+PLAYER_MAX_AMMO: int = 5                # 최대 수리검 소지 탄창 수
+
+# 플레이어 스프라이트 애니메이션 타이밍
+PLAYER_IDLE_ANIM_FPS: float = 6.0       # 대기 애니메이션 FPS
+PLAYER_RUN_ANIM_FPS: float = 14.0       # 나루토 질주 애니메이션 FPS
+PLAYER_THROW_ANIM_DURATION: float = 0.24 # 투척 모션 지속 시간 (초)
 
 # 구르기(Roll) 파라미터 (I-Frame 없음, 순간 가속 기동)
 PLAYER_ROLL_SPEED: float = 950.0        # 구르기 순간 속도 (px/s)
 PLAYER_ROLL_DURATION: float = 0.18      # 구르기 지속 시간 (초)
 PLAYER_ROLL_COOLDOWN: float = 0.35      # 구르기 재사용 대기시간 (초)
 
-# 최초 돌진 및 일섬(Dash) 파라미터 (PRD 3.3절)
-PLAYER_DASH_SPEED: float = 2400.0       # 일섬 관통 이동 속도 (px/s)
+# 일섬 돌진(Dash) & 스마트 에임 어시스트 파라미터
+PLAYER_DASH_SPEED: float = 3600.0       # 일섬 기본 이동 속도 (px/s, 불릿타임 0.1x 적용 시 약 1.11초)
 PLAYER_DASH_DISTANCE: float = 400.0     # 일섬 관통 고정 거리 (px)
-PLAYER_DASH_STACK_DAMAGE: float = 40.0  # 일반 스택 소모 시 1스택당 데미지
-PLAYER_DASH_PENETRATE_RATIO: float = 0.5 # 관통 궤적 적들에 대한 데미지 비율 (50%)
-
-# 스마트 에임 어시스트 및 연쇄 처형 (Hyper Chain Execution) 설정
+PLAYER_DASH_BURST_START: float = 1.45   # 돌진 초반 가속 배율 (초반 폭발감)
+PLAYER_DASH_BURST_END: float = 0.55     # 돌진 후반 감속 배율 (평균 1.0x 유지)
 PLAYER_AIM_ASSIST_RADIUS: float = 160.0 # 스마트 에임 어시스트 자석 유도 반경 (px)
-CHAIN_DASH_KILL_REWARD_TIME: float = 1.2 # 연쇄 처형 성공 시 불릿타임 시간 연장 (초)
-CHAIN_DASH_DAMAGE: float = 200.0        # 불릿타임 연쇄 일섬 즉사급 처형 데미지
 
 # ==========================================
-# 3. 혼령 수리검(Shuriken) 설정 (PRD 3.1절)
+# 3. 혼령 수리검(Shuriken) 설정
 # ==========================================
 SHURIKEN_RADIUS: float = 8.0
-SHURIKEN_FLY_SPEED: float = 2000.0      # 비행 속도 (px/s)
+SHURIKEN_FLY_SPEED: float = 2000.0      # 비행 속도 (px/s, 불릿타임 중에도 실시간 속도 유지)
 SHURIKEN_RETURN_SPEED: float = 1600.0   # 플레이어 추적 복귀 속도 (px/s)
 SHURIKEN_MAX_BOUNCE: int = 3            # 최대 반사 횟수 후 복귀
-SHURIKEN_HIT_DAMAGE: float = 10.0       # 수리검 기본 투사체 적중 피해
+SHURIKEN_HIT_DAMAGE: float = 10.0       # 수리검 기본 투사체 적중 피해 (표식 부여용)
 
 # ==========================================
-# 4. 적(Enemy) 베이스 설정 (PRD 3.2절, 4절)
+# 4. 적(Enemy) 베이스 및 아키타입 설정
 # ==========================================
 ENEMY_BASE_RADIUS: float = 20.0
 ENEMY_BASE_MAX_HP: float = 100.0
 ENEMY_BASE_TURN_RATE: float = 2.0       # 시선 회전 속도 제한 (rad/s)
 
-# 4.1 방패병(Shielder) 아키타입 설정 (PRD 4절, 5주차)
+# 4.1 방패병(Shielder)
 SHIELDER_RADIUS: float = 24.0           # 거구 탱커 히트박스 반경 (px)
 SHIELDER_MAX_HP: float = 140.0          # 방패병 최대 체력
 SHIELDER_MOVE_SPEED: float = 75.0       # 플레이어 추적 전진 속도 (px/s)
 SHIELDER_TURN_RATE: float = 1.6         # 묵직한 방패 회전 속도 (rad/s)
 
-# 4.2 원거리 저격병(Sniper) 아키타입 설정 (PRD 4절, 5주차)
+# 4.2 원거리 저격병(Sniper)
 SNIPER_RADIUS: float = 18.0             # 저격병 히트박스 반경 (px)
-SNIPER_MAX_HP: float = 60.0             # 저격병 최대 체력 (유리 대포)
+SNIPER_MAX_HP: float = 60.0             # 저격병 최대 체력
 SNIPER_TURN_RATE: float = 1.3           # 조준 회전 속도 (rad/s)
 SNIPER_AIM_DURATION: float = 1.6        # 플레이어 추적 조준 시간 (초)
-SNIPER_LOCK_DURATION: float = 0.25      # 사격 직전 사선 고정 시간 (초, 플레이어 물리 회피 타이밍)
+SNIPER_LOCK_DURATION: float = 0.25      # 사격 직전 사선 고정 시간 (초)
 SNIPER_COOLDOWN: float = 1.6            # 사격 후 재조준 쿨다운 (초)
 SNIPER_BULLET_SPEED: float = 1400.0     # 저격 탄환 비행 속도 (px/s)
 SNIPER_BULLET_RADIUS: float = 5.0       # 탄환 피격 반경 (px)
@@ -70,9 +72,9 @@ SNIPER_BULLET_DAMAGE: float = 20.0      # 플레이어 피격 피해량
 SNIPER_KITE_SPEED: float = 80.0         # 거리 유지 후퇴 속도 (px/s)
 SNIPER_MIN_DISTANCE: float = 400.0      # 최소 안전거리 (이내 진입 시 후퇴)
 
-# 4.3 근접 추격병(Chaser) 아키타입 설정 (PRD 4절, 5주차)
+# 4.3 근접 추격병(Chaser)
 CHASER_RADIUS: float = 16.0             # 날렵한 근접 몬스터 반경 (px)
-CHASER_MAX_HP: float = 50.0             # 낮은 체력 (정면 수리검 1발 10 + 돌진 40으로 일격 처형 킬각)
+CHASER_MAX_HP: float = 50.0             # 추격병 최대 체력
 CHASER_MOVE_SPEED: float = 340.0        # 고속 접근 이동 속도 (px/s)
 CHASER_TURN_RATE: float = 4.5           # 민첩한 방향 전환 회전 속도 (rad/s)
 CHASER_ATTACK_RANGE: float = 36.0       # 근접 공격 개시 사거리 (px)
@@ -82,16 +84,31 @@ CHASER_ATTACK_COOLDOWN: float = 1.0     # 공격 후 쿨다운 대기시간 (초
 CHASER_ATTACK_DAMAGE: float = 15.0      # 근접 타격 피해량
 
 # ==========================================
-# 5. 불릿타임 및 처치 리셋 설정 (PRD 3.4절)
+# 5. 불릿타임 설정
 # ==========================================
-BULLET_TIME_SCALE: float = 0.1          # 시간 감속 배율 (10% 속도)
-BULLET_TIME_DURATION: float = 3.0       # 실제 현실 시간(Unscaled Time) 기준 지속 시간 (초)
+BULLET_TIME_SCALE: float = 0.05          # 돌진 중 전역 시간 감속 배율 (10% 속도, 돌진 종료 시 즉시 복귀)
 
 # ==========================================
-# 6. 타격감 및 연출 설정 (PRD 5.2절)
+# 6. 타격감·잔상·시네마틱 연출 설정
 # ==========================================
 HIT_STOP_DURATION: float = 0.08         # 돌진 적중 시 프레임 정지 시간 (초)
 SCREEN_SHAKE_INTENSITY: float = 14.0    # 돌진 적중 시 화면 진동 강도 (px)
 SCREEN_SHAKE_DURATION: float = 0.16     # 화면 진동 지속 시간 (초)
-AFTERIMAGE_LIFETIME: float = 0.16       # 청록색 일섬 잔상 지속 시간 (초)
+CAMERA_KICK_STRENGTH: float = 16.0      # 돌진 방향 카메라 킥 반동 강도 (px)
+CAMERA_KICK_DURATION: float = 0.14      # 카메라 킥 복귀 지속 시간 (초)
 
+# 캐릭터 스프라이트 잔상
+AFTERIMAGE_LIFETIME: float = 0.16       # 일섬 잔상 지속 시간 (scaled 초)
+AFTERIMAGE_SPAWN_INTERVAL: float = 0.015 # 일섬 잔상 생성 간격 (scaled 초)
+AFTERIMAGE_MAX_ALPHA: float = 0.55      # 일섬 잔상 초기 투명도 (0.0~1.0)
+
+# 참격선 & 스파크 VFX
+SLASH_CUT_LENGTH: float = 260.0         # 일섬 참격선 길이 (px)
+SLASH_CUT_DURATION: float = 0.18        # 일섬 참격선 지속 시간 (초)
+SLASH_SPARK_COUNT: int = 14             # 적 처치 시 전방 불티 스파크 개수
+
+# 림버스풍 사선 시네마틱 프레임
+CINEMATIC_MAX_SLANT_RAD: float = 0.065  # 최대 사선 기울기 (rad, 약 ±3.7°)
+CINEMATIC_DASH_BAR_ALPHA: float = 0.72  # 돌진 중 사선 바 투명도
+CINEMATIC_DASH_INSET: float = 68.0      # 돌진 중 사선 바 중앙 여백 (px)
+CINEMATIC_SPEEDLINE_COUNT: int = 18     # 돌진 중 사선 스피드라인 개수

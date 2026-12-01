@@ -18,6 +18,7 @@ import game_world
 import game_framework
 import config
 import sound_manager
+from entities import vfx
 import image_manager
 from entities.shuriken import Shuriken
 
@@ -64,7 +65,7 @@ class Player:
         self.dash_hit_enemies: set[int] = set() # 관통 궤적 상 이미 타격된 적 id 집합
 
         # 불릿타임 및 연쇄 돌진 파라미터 (PRD 3.4절)
-        self.bullet_time_duration: float = config.BULLET_TIME_DURATION
+        self.bullet_time_duration: float = getattr(config, 'BULLET_TIME_DURATION', 3.0)
         self.bullet_time_timer: float = 0.0
         self.dash_killed_any: bool = False      # 이번 돌진(최초/연쇄)에서 적 처치 여부
         self.in_bullet_time_dash: bool = False  # 불릿타임 중 연쇄 돌진 진행 중 플래그
@@ -93,8 +94,11 @@ class Player:
         # 스프라이트 시트 애니메이션 상태
         self.anim_time: float = 0.0
         self.is_moving: bool = False
-        self.throw_anim_duration: float = 0.24
+        self.facing_x: float = 1.0
+        self.throw_dir_x: float = 1.0
+        self.throw_anim_duration: float = config.PLAYER_THROW_ANIM_DURATION
         self.throw_anim_timer: float = 0.0
+        self.run_dust_timer: float = 0.0
 
     def shoot_shuriken(self) -> None:
         """
@@ -124,6 +128,9 @@ class Player:
         game_world.add_object(shuriken, game_world.LAYER_PROJECTILE)
 
         self.current_ammo -= 1
+        self.throw_dir_x = dir_x
+        if abs(dir_x) > 1e-4:
+            self.facing_x = 1.0 if dir_x > 0.0 else -1.0
         self.throw_anim_timer = self.throw_anim_duration
         sound_manager.play_sfx('sfx_throw')
 
@@ -199,7 +206,7 @@ class Player:
         """
         우클릭 시 스마트 에임 어시스트로 표식 적을 찾아 최초 돌진(일섬) 발동
         """
-        if self.state in (STATE_DASH, STATE_ROLL):
+        if self.state == STATE_ROLL:
             return False
 
         target = self.find_aim_assist_target(allow_all_alive=False)
@@ -221,18 +228,36 @@ class Player:
         5. dash_base_damage 기록 및 dash_hit_enemies 초기화
         6. STATE_DASH FSM 전이
         """
-        to_x = target.x - self.x
-        to_y = target.y - self.y
-        dist = math.hypot(to_x, to_y)
-        if dist > 0.0:
-            self.dash_dir_x = to_x / dist
-            self.dash_dir_y = to_y / dist
-        else:
-            self.dash_dir_x, self.dash_dir_y = 1.0, 0.0
+        # 박힌 수리검이 있으면 해당 수리검의 진입 비행 방향(박힌 쪽 -> 적 관통)을 돌진 방향으로 사용
+        embedded = getattr(target, 'embedded_shurikens', None)
+        used_shuriken_dir = False
+        if embedded:
+            last_shuriken = embedded[-1]
+            s_dx = float(getattr(last_shuriken, 'dir_x', 0.0))
+            s_dy = float(getattr(last_shuriken, 'dir_y', 0.0))
+            s_dist = math.hypot(s_dx, s_dy)
+            if s_dist > 1e-5:
+                self.dash_dir_x = s_dx / s_dist
+                self.dash_dir_y = s_dy / s_dist
+                used_shuriken_dir = True
 
-        # 타겟 위치로 텔레포트
-        self.x = target.x
-        self.y = target.y
+        if not used_shuriken_dir:
+            to_x = target.x - self.x
+            to_y = target.y - self.y
+            dist = math.hypot(to_x, to_y)
+            if dist > 0.0:
+                self.dash_dir_x = to_x / dist
+                self.dash_dir_y = to_y / dist
+            else:
+                self.dash_dir_x, self.dash_dir_y = 1.0, 0.0
+
+        # 수리검이 박힌 쪽 직전 위치로 순간이동 후 안전 경계/장애물 보정
+        entry_offset = (getattr(target, 'radius', 20.0) + 18.0) if used_shuriken_dir else 0.0
+        self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, target.x - self.dash_dir_x * entry_offset))
+        self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, target.y - self.dash_dir_y * entry_offset))
+        for obs in game_world.world[game_world.LAYER_OBSTACLE]:
+            if hasattr(obs, 'resolve_entity_collision'):
+                obs.resolve_entity_collision(self)
 
         # 박힌 수리검 일괄 회수
         target.retrieve_all_shurikens()
@@ -244,37 +269,46 @@ class Player:
         self.dash_hit_enemies = {id(target)}
         self.dash_killed_any = True
 
-        # 타격감 연출: Hit-Stop 0.08초, Screen Shake, 잔상 및 타겟 섬광 (PRD 5.2절)
+        # 타격감 연출: Hit-Stop 0.08초, 방향성 카메라 킥, 참격선/불티, 발밑 먼지 및 잔상
         sound_manager.play_sfx('sfx_dash')
         sound_manager.play_sfx('sfx_execute')
         game_framework.start_hit_stop(config.HIT_STOP_DURATION)
         game_framework.start_screen_shake(config.SCREEN_SHAKE_INTENSITY, config.SCREEN_SHAKE_DURATION)
+        game_framework.start_camera_kick(self.dash_dir_x, self.dash_dir_y, config.CAMERA_KICK_STRENGTH)
+        vfx.spawn_slash_impact(target.x, target.y, self.dash_dir_x, self.dash_dir_y)
+        vfx.spawn_dust_burst(self.x, self.y - 24.0, self.dash_dir_x, self.dash_dir_y, count=5)
         if hasattr(target, 'hit_flash_timer'):
             target.hit_flash_timer = 0.16
-        self.afterimages.append([self.x, self.y, config.AFTERIMAGE_LIFETIME, config.AFTERIMAGE_LIFETIME, self.dash_dir_x, self.dash_dir_y])
-
-        # FSM 상태 전이
-        self.state = STATE_DASH
         self.dash_timer = self.dash_duration
+        if abs(self.dash_dir_x) > 1e-4:
+            self.facing_x = 1.0 if self.dash_dir_x > 0.0 else -1.0
+        self._spawn_dash_afterimage()
+
+        # FSM 상태 전이 (산데비스탄 돌진: 돌진 시작과 동시에 주변 시간 0.1배속 감속)
+        self.state = STATE_DASH
         self.afterimage_spawn_timer = 0.0
+        game_framework.set_time_scale(config.BULLET_TIME_SCALE)
 
     def update_dash(self, dt: float) -> None:
         prev_x = self.x
         prev_y = self.y
 
         move_dt = min(dt, max(0.0, self.dash_timer))
+        prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+        # 초반 폭발적 가속 -> 후반 감속 (config 기반)
+        speed_mult = config.PLAYER_DASH_BURST_START + (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
         self.dash_timer -= dt
-        self.x += self.dash_dir_x * self.dash_speed * move_dt
-        self.y += self.dash_dir_y * self.dash_speed * move_dt
+        self.x += self.dash_dir_x * self.dash_speed * speed_mult * move_dt
+        self.y += self.dash_dir_y * self.dash_speed * speed_mult * move_dt
 
         self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
         self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
 
-        # 이동 중 청록색 잔상 생성 (주기적 샘플링)
+        # 이동 중 캐릭터 스프라이트 잔상 생성 (주기적 샘플링)
         self.afterimage_spawn_timer += dt
-        if self.afterimage_spawn_timer >= 0.015:
+        if self.afterimage_spawn_timer >= config.AFTERIMAGE_SPAWN_INTERVAL:
             self.afterimage_spawn_timer = 0.0
-            self.afterimages.append([self.x, self.y, config.AFTERIMAGE_LIFETIME, config.AFTERIMAGE_LIFETIME, self.dash_dir_x, self.dash_dir_y])
+            self._spawn_dash_afterimage()
 
         # 이번 프레임의 이동 선분 (prev_x, prev_y) -> (self.x, self.y)
         seg_dx = self.x - prev_x
@@ -325,20 +359,13 @@ class Player:
                     enemy.release_embedded_shurikens()
                 game_framework.start_hit_stop(0.05)
                 game_framework.start_screen_shake(10.0, 0.12)
+                game_framework.start_camera_kick(self.dash_dir_x, self.dash_dir_y, 14.0)
+                vfx.spawn_slash_impact(enemy.x, enemy.y, self.dash_dir_x, self.dash_dir_y)
 
         if self.dash_timer <= 0.0:
-            if getattr(self, 'in_bullet_time_dash', False):
-                # 불릿타임 중 연쇄 돌진 완료: 불릿타임 시간 남아있으면 불릿타임 복귀!
-                if self.bullet_time_timer > 0.0:
-                    self.state = STATE_BULLET_TIME
-                    game_framework.set_time_scale(config.BULLET_TIME_SCALE)
-                else:
-                    self.exit_bullet_time()
-                self.in_bullet_time_dash = False
-            elif self.dash_killed_any:
-                self.enter_bullet_time()
-            else:
-                self.state = STATE_NORMAL
+            # 돌진이 끝에 도달하면 불릿타임도 함께 종료 (돌진 중 표식 적에게 재돌진 시에만 연쇄 유지)
+            self.in_bullet_time_dash = False
+            self.exit_bullet_time()
 
     def enter_bullet_time(self) -> None:
         """
@@ -429,6 +456,9 @@ class Player:
             sound_manager.play_sfx('sfx_execute')
             game_framework.start_hit_stop(config.HIT_STOP_DURATION)
             game_framework.start_screen_shake(config.SCREEN_SHAKE_INTENSITY, config.SCREEN_SHAKE_DURATION)
+            game_framework.start_camera_kick(self.dash_dir_x, self.dash_dir_y, config.CAMERA_KICK_STRENGTH)
+            vfx.spawn_slash_impact(target.x, target.y, self.dash_dir_x, self.dash_dir_y)
+            vfx.spawn_dust_burst(self.x, self.y - 24.0, self.dash_dir_x, self.dash_dir_y, count=5)
             if hasattr(target, 'hit_flash_timer'):
                 target.hit_flash_timer = 0.16
 
@@ -438,7 +468,9 @@ class Player:
         self.dash_timer = self.dash_duration
         self.state = STATE_DASH
         self.afterimage_spawn_timer = 0.0
-        self.afterimages.append([self.x, self.y, config.AFTERIMAGE_LIFETIME, config.AFTERIMAGE_LIFETIME, self.dash_dir_x, self.dash_dir_y])
+        if abs(self.dash_dir_x) > 1e-4:
+            self.facing_x = 1.0 if self.dash_dir_x > 0.0 else -1.0
+        self._spawn_dash_afterimage()
         return True
 
     def start_roll(self) -> None:
@@ -479,6 +511,7 @@ class Player:
         self.state = STATE_ROLL
         self.roll_timer = self.roll_duration
         self.roll_cooldown_timer = self.roll_cooldown
+        vfx.spawn_dust_burst(self.x, self.y - 24.0, self.roll_dir_x, self.roll_dir_y, count=4)
         sound_manager.play_sfx('sfx_roll')
 
     def update_roll(self, dt: float) -> None:
@@ -514,10 +547,17 @@ class Player:
             dx /= direction_length
             dy /= direction_length
             self.last_move_dir = (dx, dy)
+            if abs(dx) > 1e-4:
+                self.facing_x = 1.0 if dx > 0.0 else -1.0
             self.x += dx * self.move_speed * dt
             self.y += dy * self.move_speed * dt
+            self.run_dust_timer += dt
+            if self.run_dust_timer >= 0.14:
+                self.run_dust_timer = 0.0
+                vfx.spawn_dust_burst(self.x, self.y - 24.0, dx, dy, count=1)
         else:
             self.is_moving = False
+            self.run_dust_timer = 0.0
 
         self.x = max(self.radius, min(config.CANVAS_WIDTH - self.radius, self.x))
         self.y = max(self.radius, min(config.CANVAS_HEIGHT - self.radius, self.y))
@@ -539,9 +579,9 @@ class Player:
         if self.damage_flash_timer > 0.0:
             self.damage_flash_timer = max(0.0, self.damage_flash_timer - unscaled_dt)
 
-        # 잔상 타이머 갱신 (unscaled_dt 기준 감쇄)
+        # 잔상 타이머 갱신 (불릿타임/돌진 감속과 동기화된 scaled_dt 기준 감쇄)
         for img in self.afterimages:
-            img[2] -= unscaled_dt
+            img[2] -= scaled_dt
         self.afterimages = [img for img in self.afterimages if img[2] > 0.0]
 
         # 쿨다운 및 애니메이션 타이머 갱신
@@ -553,15 +593,24 @@ class Player:
 
         # FSM 상태별 이동 처리
         if self.state == STATE_DASH:
-            # 불릿타임 중 연쇄 일섬은 적들이 0.1배속인 상태에서 플레이어는 실시간 속도로 베고 지나가도록 unscaled_dt 적용
-            dash_dt = unscaled_dt if getattr(self, 'in_bullet_time_dash', False) else scaled_dt
-            self.update_dash(dash_dt)
+            # 돌진 자체도 불릿타임(scaled_dt)으로 느리게 진행되며, 수리검만 실시간(unscaled_dt)으로 날아감
+            self.update_dash(scaled_dt)
         elif self.state == STATE_ROLL:
             self.update_roll(scaled_dt)
         elif self.state == STATE_BULLET_TIME:
             self.update_bullet_time(unscaled_dt)
         else:
             self.update_movement(scaled_dt)
+
+    def _spawn_dash_afterimage(self) -> None:
+        """현재 대시 진행도에 해당하는 프레임 인덱스와 함께 캐릭터 잔상을 등록"""
+        prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+        frame_idx = min(7, int(prog * 8.0))
+        self.afterimages.append([
+            self.x, self.y,
+            config.AFTERIMAGE_LIFETIME, config.AFTERIMAGE_LIFETIME,
+            self.dash_dir_x, self.dash_dir_y, frame_idx
+        ])
 
     @staticmethod
     def _draw_sheet_frame(sheet: Any, frame_idx: int, cell_w: int, cell_h: int, x: float, y: float, scale: float, flip: str) -> None:
@@ -576,16 +625,32 @@ class Player:
         sheet.clip_composite_draw(col * cell_w, row_bottom, cell_w, cell_h, 0.0, flip, int(x), int(y), draw_w, draw_h)
 
     def draw(self) -> None:
-        """플레이어 임시 렌더링 (사각 히트박스 시각화, 청록 잔상, 일섬 궤적, 불릿타임 조준선 및 머리 위 탄창 표시)"""
-        # 1. 청록색 궤적 잔상(Afterimage) 렌더링 (PRD 5.2절)
+        """플레이어 렌더링 (반투명 캐릭터 잔상, 일섬 궤적, 불릿타임 조준선 및 스프라이트 본체)"""
+        pixel_scale = config.PIXEL_SCALE
+        idle_sheet = image_manager.get_image('player_idle_sheet')
+        run_sheet = image_manager.get_image('player_run_sheet')
+        roll_sheet = image_manager.get_image('player_roll_sheet')
+        dash_sheet = image_manager.get_image('player_dash_sheet')
+        throw_sheet = image_manager.get_image('player_throw_sheet')
+        fallback_sheet = image_manager.get_image('player_sheet')
+
+        # 1. 반투명 캐릭터 스프라이트 잔상(Afterimage) 렌더링
         for img in self.afterimages:
-            ix, iy, timer, max_timer, dir_x, dir_y = img
-            progress = max(0.0, min(1.0, timer / max_timer))
-            alpha = int(220 * progress)
-            rx = int(self.radius * (0.7 + 0.3 * progress))
-            ry = int(self.radius * (0.7 + 0.3 * progress))
-            pico2d.draw_rectangle(int(ix - rx), int(iy - ry), int(ix + rx), int(iy + ry), r=0, g=255, b=255, a=alpha)
-            pico2d.draw_line(int(ix - dir_x * 30.0 * progress), int(iy - dir_y * 30.0 * progress), int(ix), int(iy), r=0, g=255, b=255, a=alpha)
+            ix, iy, timer, max_timer, dir_x, dir_y = img[:6]
+            frame_idx = img[6] if len(img) > 6 else 2
+            progress = max(0.0, min(1.0, timer / max(1e-5, max_timer)))
+            if dash_sheet is not None:
+                flip = 'h' if dir_x < 0.0 else ''
+                dash_sheet.opacify(config.AFTERIMAGE_MAX_ALPHA * progress)
+                self._draw_sheet_frame(dash_sheet, frame_idx, 80, 64, ix, iy, pixel_scale, flip)
+            else:
+                alpha = int(220 * progress)
+                rx = int(self.radius * (0.7 + 0.3 * progress))
+                ry = int(self.radius * (0.7 + 0.3 * progress))
+                pico2d.draw_rectangle(int(ix - rx), int(iy - ry), int(ix + rx), int(iy + ry), r=0, g=255, b=255, a=alpha)
+                pico2d.draw_line(int(ix - dir_x * 30.0 * progress), int(iy - dir_y * 30.0 * progress), int(ix), int(iy), r=0, g=255, b=255, a=alpha)
+        if dash_sheet is not None:
+            dash_sheet.opacify(1.0)
 
         # 2. 불릿타임 스마트 락온 조준선 시각화 (표식 타겟이 포착된 경우에만 표시)
         if self.state == STATE_BULLET_TIME:
@@ -628,16 +693,12 @@ class Player:
         fallback_sheet = image_manager.get_image('player_sheet')
 
         if any((idle_sheet, run_sheet, roll_sheet, dash_sheet, throw_sheet, fallback_sheet)):
-            pixel_scale = 1.5  # 전 상태 동일한 1.5x 픽셀 밀도 유지 (64x64 -> 96x96, 80x64 -> 120x96)
-            if self.state == STATE_DASH:
-                face_dx = self.dash_dir_x
-                flip = 'h' if face_dx < 0.0 else ''
-                prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
-                if dash_sheet is not None:
-                    self._draw_sheet_frame(dash_sheet, min(7, int(prog * 8.0)), 80, 64, self.x, self.y, pixel_scale, flip)
-                elif fallback_sheet is not None:
-                    fallback_sheet.clip_composite_draw(min(3, int(prog * 4.0)) * 64, 0, 64, 64, 0.0, flip, int(self.x), int(self.y), 96, 96)
-            elif self.state == STATE_ROLL:
+            pixel_scale = config.PIXEL_SCALE  # 전 상태 동일한 1.5x 픽셀 밀도 유지 (64x64 -> 96x96, 80x64 -> 120x96)
+            blink_alpha = 0.35 if (self.damage_flash_timer > 0.0 and int(self.damage_flash_timer * 24.0) % 2 == 0) else 1.0
+            for _sh in (idle_sheet, run_sheet, roll_sheet, dash_sheet, throw_sheet, fallback_sheet):
+                if _sh is not None:
+                    _sh.opacify(blink_alpha)
+            if self.state == STATE_ROLL:
                 face_dx = self.roll_dir_x
                 flip = 'h' if face_dx < 0.0 else ''
                 prog = 1.0 - max(0.0, min(1.0, self.roll_timer / max(1e-5, self.roll_duration)))
@@ -646,27 +707,37 @@ class Player:
                 elif fallback_sheet is not None:
                     fallback_sheet.clip_composite_draw(min(3, int(prog * 4.0)) * 64, 64, 64, 64, 0.0, flip, int(self.x), int(self.y), 96, 96)
             elif self.throw_anim_timer > 0.0 and throw_sheet is not None:
-                face_dx = self.mouse_x - self.x
+                face_dx = self.throw_dir_x
                 flip = 'h' if face_dx < 0.0 else ''
                 prog = 1.0 - max(0.0, min(1.0, self.throw_anim_timer / max(1e-5, self.throw_anim_duration)))
                 self._draw_sheet_frame(throw_sheet, min(11, int(prog * 12.0)), 80, 64, self.x, self.y, pixel_scale, flip)
+            elif self.state == STATE_DASH:
+                face_dx = self.dash_dir_x
+                flip = 'h' if face_dx < 0.0 else ''
+                prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+                if dash_sheet is not None:
+                    self._draw_sheet_frame(dash_sheet, min(7, int(prog * 8.0)), 80, 64, self.x, self.y, pixel_scale, flip)
+                elif fallback_sheet is not None:
+                    fallback_sheet.clip_composite_draw(min(3, int(prog * 4.0)) * 64, 0, 64, 64, 0.0, flip, int(self.x), int(self.y), 96, 96)
             elif self.state == STATE_NORMAL and self.is_moving:
-                face_dx = self.mouse_x - self.x
+                face_dx = self.facing_x
                 flip = 'h' if face_dx < 0.0 else ''
                 if run_sheet is not None:
-                    self._draw_sheet_frame(run_sheet, int(self.anim_time * 12.0) % 8, 80, 64, self.x, self.y, pixel_scale, flip)
+                    self._draw_sheet_frame(run_sheet, int(self.anim_time * config.PLAYER_RUN_ANIM_FPS) % 8, 80, 64, self.x, self.y, pixel_scale, flip)
                 elif fallback_sheet is not None:
                     fallback_sheet.clip_composite_draw((int(self.anim_time * 10.0) % 4) * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), 96, 96)
             else:
-                face_dx = self.mouse_x - self.x
+                face_dx = (self.mouse_x - self.x) if self.state == STATE_BULLET_TIME else self.facing_x
                 flip = 'h' if face_dx < 0.0 else ''
                 if idle_sheet is not None:
-                    self._draw_sheet_frame(idle_sheet, int(self.anim_time * 6.0) % 6, 64, 64, self.x, self.y, pixel_scale, flip)
+                    self._draw_sheet_frame(idle_sheet, int(self.anim_time * config.PLAYER_IDLE_ANIM_FPS) % 6, 64, 64, self.x, self.y, pixel_scale, flip)
                 elif fallback_sheet is not None:
                     fallback_sheet.clip_composite_draw((int(self.anim_time * 6.0) % 4) * 64, 192, 64, 64, 0.0, flip, int(self.x), int(self.y), 96, 96)
 
-            if self.damage_flash_timer > 0.0:
-                pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
+            if blink_alpha < 1.0:
+                for _sh in (idle_sheet, run_sheet, roll_sheet, dash_sheet, throw_sheet, fallback_sheet):
+                    if _sh is not None:
+                        _sh.opacify(1.0)
         elif (img := image_manager.get_image('player')) is not None:
             if self.state == STATE_DASH:
                 face_dx = self.dash_dir_x
@@ -686,24 +757,19 @@ class Player:
             else:
                 pico2d.draw_rectangle(left, bottom, right, top, r=0, g=255, b=255)
 
-        # 4. 플레이어 체력바 (본체 하단 표시)
-        hp_bar_w = 36.0
-        hp_bar_h = 4.0
-        hp_bar_left = int(self.x - hp_bar_w / 2.0)
-        hp_bar_bottom = int(self.y - 42.0)
-        pico2d.draw_rectangle(hp_bar_left, hp_bar_bottom, int(hp_bar_left + hp_bar_w), int(hp_bar_bottom + hp_bar_h), r=70, g=20, b=20)
-        hp_ratio = max(0.0, min(1.0, self.hp / self.max_hp))
-        if hp_ratio > 0.0:
-            pico2d.draw_rectangle(hp_bar_left, hp_bar_bottom, int(hp_bar_left + hp_bar_w * hp_ratio), int(hp_bar_bottom + hp_bar_h), r=0, g=230, b=120, filled=True)
-
-        # 5. 잔여 탄창 시각화 (청록색 네온 탄창 도트)
-        spacing = 11.0
+        # 4. 잔여 탄창 시각화 (머리 위 미니 혼령 쿠나이 아이콘, 미로드 시 도형 폴백)
+        kunai_on = image_manager.get_image('hud_kunai_on')
+        kunai_off = image_manager.get_image('hud_kunai_off')
+        spacing = 13.0 if kunai_on is not None else 11.0
         total_span = (self.max_ammo - 1) * spacing if self.max_ammo > 1 else 0.0
         start_x = self.x - total_span / 2.0
-        ammo_y = self.y + 40.0
+        ammo_y = self.y + 44.0
         for i in range(self.max_ammo):
             bx = start_x + i * spacing
-            if i < self.current_ammo:
+            if kunai_on is not None and kunai_off is not None:
+                icon = kunai_on if i < self.current_ammo else kunai_off
+                icon.draw(int(bx), int(ammo_y), 12, 20)
+            elif i < self.current_ammo:
                 pico2d.draw_rectangle(int(bx - 3), int(ammo_y - 3), int(bx + 3), int(ammo_y + 3), r=0, g=255, b=255, filled=True)
             else:
                 pico2d.draw_rectangle(int(bx - 1), int(ammo_y - 1), int(bx + 1), int(ammo_y + 1), r=0, g=90, b=90)
