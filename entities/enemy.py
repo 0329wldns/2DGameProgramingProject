@@ -384,8 +384,24 @@ class Enemy:
             'chaser': 'enemy_chaser',
             'sniper': 'enemy_sniper',
         }.get(getattr(self, 'enemy_type', ''))
-        sprite_img = image_manager.get_image(sprite_key) if sprite_key else None
-        if sprite_img is not None:
+        chaser_sheet = image_manager.get_image('enemy_chaser_sheet') if getattr(self, 'enemy_type', '') == 'chaser' else None
+        sprite_img = chaser_sheet or (image_manager.get_image(sprite_key) if sprite_key else None)
+        if chaser_sheet is not None:
+            flip = 'h' if self.dir_x < 0.0 else ''
+            c_state = getattr(self, 'chaser_state', 0)
+            if c_state == getattr(self, 'STATE_WINDUP', 1):
+                prog = 1.0 - max(0.0, min(1.0, getattr(self, 'state_timer', 0.0) / max(1e-5, getattr(self, 'windup_duration', 0.22))))
+                frame_idx = 4 + min(1, int(prog * 2.0))
+            elif c_state == getattr(self, 'STATE_STRIKE', 2):
+                prog = 1.0 - max(0.0, min(1.0, getattr(self, 'state_timer', 0.0) / max(1e-5, getattr(self, 'attack_duration', 0.12))))
+                frame_idx = 6 + min(1, int(prog * 2.0))
+            else:
+                frame_idx = int(getattr(self, '_anim_time', 0.0) * 10.0) % 4
+            col = frame_idx % 4
+            row_bottom = (1 - (frame_idx // 4)) * 64
+            draw_sz = int(round(64 * config.PIXEL_SCALE))
+            chaser_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_sz, draw_sz)
+        elif sprite_img is not None:
             flip = 'h' if self.dir_x < 0.0 else ''
             target_h = 72.0
             scale = target_h / max(1, sprite_img.h)
@@ -847,7 +863,7 @@ class Sniper(Enemy):
     def draw(self) -> None:
         super().draw()
 
-        if self.is_dead:
+        if self.is_dead or image_manager.get_image('enemy_chaser_sheet') is not None:
             return
 
         ix = int(self.x)
@@ -1011,6 +1027,8 @@ class Chaser(Enemy):
         if self.is_dead:
             return
 
+        self._anim_time = getattr(self, '_anim_time', 0.0) + scaled_dt
+
         if self.target is None or getattr(self.target, 'is_dead', False):
             return
 
@@ -1114,7 +1132,7 @@ class Chaser(Enemy):
     def draw(self) -> None:
         super().draw()
 
-        if self.is_dead:
+        if self.is_dead or image_manager.get_image('enemy_chaser_sheet') is not None:
             return
 
         ix = int(self.x)
