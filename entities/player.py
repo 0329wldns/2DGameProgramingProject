@@ -563,6 +563,16 @@ class Player:
         else:
             self.update_movement(scaled_dt)
 
+    @staticmethod
+    def _draw_sheet_frame(sheet: Any, frame_idx: int, x: float, y: float, draw_size: int, flip: str) -> None:
+        """64x64 그리드 기반 스프라이트 시트(cols=4)에서 frame_idx 프레임을 추출해 렌더링"""
+        cols = max(1, sheet.w // 64)
+        rows = max(1, sheet.h // 64)
+        col = frame_idx % cols
+        row_from_top = min(rows - 1, frame_idx // cols)
+        row_bottom = (rows - 1 - row_from_top) * 64
+        sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(x), int(y), draw_size, draw_size)
+
     def draw(self) -> None:
         """플레이어 임시 렌더링 (사각 히트박스 시각화, 청록 잔상, 일섬 궤적, 불릿타임 조준선 및 머리 위 탄창 표시)"""
         # 1. 청록색 궤적 잔상(Afterimage) 렌더링 (PRD 5.2절)
@@ -608,51 +618,50 @@ class Player:
             shadow_w = 38 if self.state == STATE_ROLL else 48
             shadow_img.draw(int(self.x), int(self.y - 28), shadow_w, 18)
 
-        sheet = image_manager.get_image('player_sheet')
-        throw_sheet = image_manager.get_image('player_throw_sheet')
+        idle_sheet = image_manager.get_image('player_idle_sheet')
         run_sheet = image_manager.get_image('player_run_sheet')
-        if sheet is not None:
+        roll_sheet = image_manager.get_image('player_roll_sheet')
+        dash_sheet = image_manager.get_image('player_dash_sheet')
+        throw_sheet = image_manager.get_image('player_throw_sheet')
+        fallback_sheet = image_manager.get_image('player_sheet')
+
+        if any((idle_sheet, run_sheet, roll_sheet, dash_sheet, throw_sheet, fallback_sheet)):
             draw_size = 96   # 1920x1080 기준 상용 게임 시인성·아레나 여백 황금 비율 (몸통 ~67px)
             if self.state == STATE_DASH:
                 face_dx = self.dash_dir_x
-                prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
-                frame = min(3, int(prog * 4.0))
                 flip = 'h' if face_dx < 0.0 else ''
-                sheet.clip_composite_draw(frame * 64, 0, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+                if dash_sheet is not None:
+                    self._draw_sheet_frame(dash_sheet, min(7, int(prog * 8.0)), self.x, self.y, draw_size, flip)
+                elif fallback_sheet is not None:
+                    fallback_sheet.clip_composite_draw(min(3, int(prog * 4.0)) * 64, 0, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             elif self.state == STATE_ROLL:
                 face_dx = self.roll_dir_x
+                flip = 'h' if face_dx < 0.0 else ''
                 prog = 1.0 - max(0.0, min(1.0, self.roll_timer / max(1e-5, self.roll_duration)))
-                frame = min(3, int(prog * 4.0))
-                flip = 'h' if face_dx < 0.0 else ''
-                sheet.clip_composite_draw(frame * 64, 64, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                if roll_sheet is not None:
+                    self._draw_sheet_frame(roll_sheet, min(7, int(prog * 8.0)), self.x, self.y, draw_size, flip)
+                elif fallback_sheet is not None:
+                    fallback_sheet.clip_composite_draw(min(3, int(prog * 4.0)) * 64, 64, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             elif self.throw_anim_timer > 0.0 and throw_sheet is not None:
-                # 1~12프레임(3행x4열, 256x192) 고속 투척 풀 모션 재생
                 face_dx = self.mouse_x - self.x
-                prog = 1.0 - max(0.0, min(1.0, self.throw_anim_timer / max(1e-5, self.throw_anim_duration)))
-                frame_idx = min(11, int(prog * 12.0))
-                col = frame_idx % 4
-                row_from_top = frame_idx // 4
-                row_bottom = (2 - row_from_top) * 64
                 flip = 'h' if face_dx < 0.0 else ''
-                throw_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                prog = 1.0 - max(0.0, min(1.0, self.throw_anim_timer / max(1e-5, self.throw_anim_duration)))
+                self._draw_sheet_frame(throw_sheet, min(11, int(prog * 12.0)), self.x, self.y, draw_size, flip)
             elif self.state == STATE_NORMAL and self.is_moving:
                 face_dx = self.mouse_x - self.x
                 flip = 'h' if face_dx < 0.0 else ''
                 if run_sheet is not None:
-                    # 8프레임(2행x4열, 256x128) 부드러운 달리기 루프
-                    frame_idx = int(self.anim_time * 12.0) % 8
-                    col = frame_idx % 4
-                    row_from_top = frame_idx // 4
-                    row_bottom = (1 - row_from_top) * 64
-                    run_sheet.clip_composite_draw(col * 64, row_bottom, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
-                else:
-                    frame = int(self.anim_time * 10.0) % 4
-                    sheet.clip_composite_draw(frame * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                    self._draw_sheet_frame(run_sheet, int(self.anim_time * 12.0) % 8, self.x, self.y, draw_size, flip)
+                elif fallback_sheet is not None:
+                    fallback_sheet.clip_composite_draw((int(self.anim_time * 10.0) % 4) * 64, 128, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
             else:
                 face_dx = self.mouse_x - self.x
-                frame = int(self.anim_time * 6.0) % 4
                 flip = 'h' if face_dx < 0.0 else ''
-                sheet.clip_composite_draw(frame * 64, 192, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
+                if idle_sheet is not None:
+                    self._draw_sheet_frame(idle_sheet, int(self.anim_time * 6.0) % 6, self.x, self.y, draw_size, flip)
+                elif fallback_sheet is not None:
+                    fallback_sheet.clip_composite_draw((int(self.anim_time * 6.0) % 4) * 64, 192, 64, 64, 0.0, flip, int(self.x), int(self.y), draw_size, draw_size)
 
             if self.damage_flash_timer > 0.0:
                 pico2d.draw_rectangle(left - 3, bottom - 3, right + 3, top + 3, r=255, g=60, b=60)
