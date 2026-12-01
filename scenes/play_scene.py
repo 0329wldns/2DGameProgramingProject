@@ -7,6 +7,7 @@ from typing import Any
 import json
 import math
 import os
+import random
 import pico2d
 from sdl2 import (
     SDL_QUIT,
@@ -56,6 +57,13 @@ current_stage_index: int = 0
 stage_state: str = 'PLAYING'
 _stage_exit: dict[str, Any] | None = None
 _exit_door: Obstacle | None = None
+_spawn_points: list[tuple[float, float]] = []
+_remaining_waves: list[dict[str, int]] = []
+_current_wave: int = 1
+_total_waves: int = 1
+_pending_wave_spawns: list[tuple[str, float, float]] = []
+_wave_telegraph_timer: float = 0.0
+_wave_toast_timer: float = 0.0
 _clear_toast_timer: float = 0.0
 _exiting_timer: float = -1.0
 _stage_elapsed: float = 0.0
@@ -109,6 +117,8 @@ def _ensure_fonts() -> None:
 def init(stage_index: int | None = None) -> None:
     """씬 초기화: 리소스 로드 및 현재 스테이지(stages.json) 엔티티 배치"""
     global player, cursor, trajectory_guide, current_stage_index, stage_state, _stage_exit, _exit_door
+    global _spawn_points, _remaining_waves, _current_wave, _total_waves
+    global _pending_wave_spawns, _wave_telegraph_timer, _wave_toast_timer
     global _clear_toast_timer, _exiting_timer, _stage_elapsed, _total_clear_time
     global _fade_in_timer, _death_overlay_timer, _is_paused, _pause_idx, _returning_to_title
     global _dash_exit_timer, _dash_visual_time, _was_dashing, _prev_dash_timer
@@ -135,6 +145,13 @@ def init(stage_index: int | None = None) -> None:
     stage_cfg = stages[current_stage_index] if stages else {}
     _stage_exit = stage_cfg.get('exit')
     _exit_door = None
+    _spawn_points = [(float(pt[0]), float(pt[1])) for pt in stage_cfg.get('spawn_points', [])]
+    _remaining_waves = [dict(w) for w in stage_cfg.get('waves', [])]
+    _current_wave = 1
+    _total_waves = 1 + len(_remaining_waves)
+    _pending_wave_spawns = []
+    _wave_telegraph_timer = 0.0
+    _wave_toast_timer = 0.0
     stage_state = 'PLAYING'
     _clear_toast_timer = 0.0
     _exiting_timer = -1.0
@@ -343,12 +360,71 @@ def handle_events() -> None:
             player.handle_event(event)
 
 
+def _is_spawn_clear(px: float, py: float, margin: float = 30.0) -> bool:
+    """스폰 후보 좌표가 벽/기둥과 겹치지 않는지 검사합니다."""
+    for obs in obstacles:
+        if (obs.left - margin) <= px <= (obs.right + margin) and (obs.bottom - margin) <= py <= (obs.top + margin):
+            return False
+    return True
+
+
+def _pick_smart_spawn_points(wave_counts: dict[str, int]) -> list[tuple[str, float, float]]:
+    """플레이어 현재 위치를 기준으로 적 타입별 최적 거리대의 랜덤 스폰 좌표를 선정합니다."""
+    px = player.x if player is not None else 960.0
+    py = player.y if player is not None else 540.0
+
+    pool = [pt for pt in _spawn_points if _is_spawn_clear(pt[0], pt[1])]
+    if not pool:
+        pool = [(960.0, 540.0)]
+
+    chosen: list[tuple[str, float, float]] = []
+    used: list[tuple[float, float]] = []
+    ideal_dist = {'Sniper': 820.0, 'Shielder': 520.0, 'Chaser': 420.0}
+
+    for etype in ('Sniper', 'Shielder', 'Chaser'):
+        count = int(wave_counts.get(etype, 0))
+        target_d = ideal_dist[etype]
+        for _ in range(count):
+            candidates = [
+                pt for pt in pool
+                if all(math.hypot(pt[0] - ux, pt[1] - uy) >= 85.0 for ux, uy in used)
+            ]
+            if not candidates:
+                candidates = pool
+
+            def _score(pt: tuple[float, float]) -> float:
+                d = math.hypot(pt[0] - px, pt[1] - py)
+                too_close = 5000.0 if d < 240.0 else 0.0
+                return abs(d - target_d) + too_close
+
+            candidates.sort(key=_score)
+            pick = random.choice(candidates[:min(3, len(candidates))])
+            used.append(pick)
+            chosen.append((etype, pick[0], pick[1]))
+    return chosen
+
+
+def _spawn_wave_enemies(spawns: list[tuple[str, float, float]]) -> None:
+    """예고된 웨이브 적들을 월드에 생성하고 플레이어 방향을 바라보게 배치합니다."""
+    px = player.x if player is not None else 960.0
+    py = player.y if player is not None else 540.0
+    for etype, sx, sy in spawns:
+        dx, dy = px - sx, py - sy
+        dlen = math.hypot(dx, dy)
+        dir_x, dir_y = (dx / dlen, dy / dlen) if dlen > 1e-4 else (-1.0, 0.0)
+        enemy_cls = _ENEMY_CLASSES.get(etype, Chaser)
+        enemy = enemy_cls(x=sx, y=sy, dir_x=dir_x, dir_y=dir_y, target=player)
+        enemies.append(enemy)
+        game_world.add_object(enemy, game_world.LAYER_ENEMY)
+
+
 def update(scaled_dt: float, unscaled_dt: float) -> None:
-    """월드 엔티티 상태 갱신, 충돌 처리 및 스테이지 진행 상태 판정"""
+    """월드 엔티티 상태 갱신, 충돌 처리 및 스테이지/웨이브 진행 상태 판정"""
     global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign
     global _dash_streak_phase, _dash_visual_time, _was_dashing, _prev_dash_timer
     global stage_state, _clear_toast_timer, _exiting_timer, _stage_elapsed, _total_clear_time
     global _fade_in_timer, _death_overlay_timer, _returning_to_title
+    global _wave_telegraph_timer, _wave_toast_timer, _pending_wave_spawns, _current_wave
 
     if _returning_to_title >= 0.0:
         _returning_to_title -= unscaled_dt
@@ -365,6 +441,13 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
 
     if stage_state == 'PLAYING':
         _stage_elapsed += unscaled_dt
+        if _wave_toast_timer > 0.0:
+            _wave_toast_timer = max(0.0, _wave_toast_timer - unscaled_dt)
+        if _wave_telegraph_timer > 0.0:
+            _wave_telegraph_timer -= unscaled_dt
+            if _wave_telegraph_timer <= 0.0 and _pending_wave_spawns:
+                _spawn_wave_enemies(_pending_wave_spawns)
+                _pending_wave_spawns.clear()
     elif stage_state == 'EXIT_OPEN':
         _clear_toast_timer = max(0.0, _clear_toast_timer - unscaled_dt)
         if player is not None and _stage_exit is not None:
@@ -510,25 +593,34 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                     player.take_damage(obj.damage)
                     obj.destroy()
 
-    # 4. 스테이지 클리어 및 게임 오버 판정
+    # 4. 웨이브 전환, 스테이지 클리어 및 게임 오버 판정
     if stage_state == 'PLAYING':
         if player is not None and player.hp <= 0.0:
             stage_state = 'GAME_OVER'
             _death_overlay_timer = 0.0
+            _pending_wave_spawns.clear()
+            _wave_telegraph_timer = 0.0
             game_framework.set_time_scale(1.0)
-        elif enemies and all(getattr(e, 'is_dead', False) or getattr(e, 'hp', 0.0) <= 0.0 for e in enemies):
-            game_framework.set_time_scale(1.0)
-            _total_clear_time += _stage_elapsed
-            stages = _load_stages_data()
-            if _stage_exit is not None and current_stage_index + 1 < len(stages):
-                stage_state = 'EXIT_OPEN'
-                _clear_toast_timer = 2.2
-                if _exit_door is not None:
-                    if _exit_door in obstacles:
-                        obstacles.remove(_exit_door)
-                    game_world.remove_object(_exit_door)
+        elif not _pending_wave_spawns and enemies and all(getattr(e, 'is_dead', False) or getattr(e, 'hp', 0.0) <= 0.0 for e in enemies):
+            if _remaining_waves:
+                next_wave = _remaining_waves.pop(0)
+                _current_wave += 1
+                _pending_wave_spawns = _pick_smart_spawn_points(next_wave)
+                _wave_telegraph_timer = 1.0
+                _wave_toast_timer = 1.4
             else:
-                stage_state = 'ALL_CLEAR'
+                game_framework.set_time_scale(1.0)
+                _total_clear_time += _stage_elapsed
+                stages = _load_stages_data()
+                if _stage_exit is not None and current_stage_index + 1 < len(stages):
+                    stage_state = 'EXIT_OPEN'
+                    _clear_toast_timer = 2.2
+                    if _exit_door is not None:
+                        if _exit_door in obstacles:
+                            obstacles.remove(_exit_door)
+                        game_world.remove_object(_exit_door)
+                else:
+                    stage_state = 'ALL_CLEAR'
 
 
 def _draw_player_hud(p: Player) -> None:
@@ -771,6 +863,29 @@ def _draw_exit_gate(ox: int = 0, oy: int = 0) -> None:
             _font_hud.draw(ax - 22, ay - 36, 'GO', (140, 255, 255))
 
 
+def _draw_wave_telegraphs(ox: int = 0, oy: int = 0) -> None:
+    """다음 웨이브 스폰 지점에 1.0초간 바닥 소환 예고 마커를 렌더링합니다."""
+    if not _pending_wave_spawns or _wave_telegraph_timer <= 0.0:
+        return
+    prog = 1.0 - max(0.0, min(1.0, _wave_telegraph_timer / 1.0))
+    outer_r = int(34 - 10 * prog)
+    inner_r = max(4, int(22 * (1.0 - prog)))
+    color_map = {
+        'Sniper': (255, 65, 90),
+        'Shielder': (70, 225, 255),
+        'Chaser': (255, 180, 60),
+    }
+    for etype, sx, sy in _pending_wave_spawns:
+        cx = int(sx) + ox
+        cy = int(sy) + oy
+        r, g, b = color_map.get(etype, (255, 100, 120))
+        for rad in (outer_r, inner_r):
+            pico2d.draw_line(cx, cy + rad, cx + rad, cy, r=r, g=g, b=b)
+            pico2d.draw_line(cx + rad, cy, cx, cy - rad, r=r, g=g, b=b)
+            pico2d.draw_line(cx, cy - rad, cx - rad, cy, r=r, g=g, b=b)
+            pico2d.draw_line(cx - rad, cy, cx, cy + rad, r=r, g=g, b=b)
+
+
 def _draw_stage_ui() -> None:
     """상단 중앙 스테이지 진행도 및 클리어/게임오버 배너 렌더링"""
     stages = _load_stages_data()
@@ -782,16 +897,24 @@ def _draw_stage_ui() -> None:
     cy = config.CANVAS_HEIGHT // 2
     top_y = config.CANVAS_HEIGHT - 34
 
-    # 상단 중앙 스테이지 정보 바 (진행도 + 남은 적 + 경과 시간)
-    pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=14, g=16, b=26, filled=True)
-    pico2d.draw_rectangle(cx - 235, top_y - 18, cx + 235, top_y + 18, r=0, g=220, b=245, filled=False)
+    # 상단 중앙 스테이지 정보 바 (스테이지 + 웨이브 + 남은 적 + 경과 시간)
+    bar_w = 275 if _total_waves > 1 else 235
+    pico2d.draw_rectangle(cx - bar_w, top_y - 18, cx + bar_w, top_y + 18, r=14, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(cx - bar_w, top_y - 18, cx + bar_w, top_y + 18, r=0, g=220, b=245, filled=False)
     if _font_hud is not None:
         status_txt = '출구 개방!' if stage_state == 'EXIT_OPEN' else f'적 {alive_count}'
+        wave_txt = f'   |   WAVE {_current_wave}/{_total_waves}' if _total_waves > 1 else ''
         _font_hud.draw(
-            cx - 210, top_y,
-            f'STAGE {stage_num} / {total}   |   {status_txt}   |   {_stage_elapsed:.1f}s',
+            cx - bar_w + 24, top_y,
+            f'STAGE {stage_num}/{total}{wave_txt}   |   {status_txt}   |   {_stage_elapsed:.1f}s',
             (120, 255, 255) if stage_state == 'EXIT_OPEN' else (225, 250, 255),
         )
+
+    if stage_state == 'PLAYING' and _wave_toast_timer > 0.0:
+        pico2d.draw_rectangle(cx - 210, top_y - 72, cx + 210, top_y - 28, r=24, g=14, b=22, filled=True)
+        pico2d.draw_rectangle(cx - 210, top_y - 72, cx + 210, top_y - 28, r=255, g=110, b=90, filled=False)
+        if _font_sub is not None:
+            _font_sub.draw(cx - 170, top_y - 50, f'WAVE {_current_wave} / {_total_waves}  ·  증원 출현!', (255, 190, 160))
 
     if stage_state == 'EXIT_OPEN' and _clear_toast_timer > 0.0:
         pico2d.draw_rectangle(cx - 280, top_y - 72, cx + 280, top_y - 28, r=10, g=20, b=30, filled=True)
@@ -844,8 +967,9 @@ def draw() -> None:
     if bg is not None:
         bg.draw(config.CANVAS_WIDTH // 2 + ox, config.CANVAS_HEIGHT // 2 + oy, config.CANVAS_WIDTH + 120, config.CANVAS_HEIGHT + 120)
 
-    # 0-1. 출구 문(봉인/개방) 렌더링
+    # 0-1. 출구 문(개방 시) 및 웨이브 소환 예고 마커 렌더링
     _draw_exit_gate(ox, oy)
+    _draw_wave_telegraphs(ox, oy)
 
     # 1~2. 1차 조준선(항상 ON) 및 게임 월드 객체 렌더링 (카메라 오프셋 적용 후 즉시 원복)
     _shift_world_objects(ox, oy)
