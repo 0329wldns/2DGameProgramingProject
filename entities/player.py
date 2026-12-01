@@ -284,10 +284,10 @@ class Player:
             self.facing_x = 1.0 if self.dash_dir_x > 0.0 else -1.0
         self._spawn_dash_afterimage()
 
-        # FSM 상태 전이 (산데비스탄 돌진: 돌진 시작과 동시에 주변 시간 0.1배속 감속)
+        # FSM 상태 전이 (산데비스탄 돌진: 초반 급발진 0.65x -> 후반 딥 슬로우 0.08x)
         self.state = STATE_DASH
         self.afterimage_spawn_timer = 0.0
-        game_framework.set_time_scale(config.BULLET_TIME_SCALE)
+        game_framework.set_time_scale(config.BULLET_TIME_FAST_SCALE)
 
     def update_dash(self, dt: float) -> None:
         prev_x = self.x
@@ -295,6 +295,13 @@ class Player:
 
         move_dt = min(dt, max(0.0, self.dash_timer))
         prog = 1.0 - max(0.0, min(1.0, self.dash_timer / max(1e-5, self.dash_duration)))
+        # 초반 40% 구간은 급발진(0.65x -> 0.08x 감속) 후, 나머지 60%는 딥 슬로우(0.08x)로 투척 여유 확보
+        if prog < 0.40:
+            t_fast = prog / 0.40
+            dyn_scale = config.BULLET_TIME_FAST_SCALE + (config.BULLET_TIME_DEEP_SCALE - config.BULLET_TIME_FAST_SCALE) * t_fast
+        else:
+            dyn_scale = config.BULLET_TIME_DEEP_SCALE
+        game_framework.set_time_scale(dyn_scale)
         # 초반 폭발적 가속 -> 후반 감속 (config 기반)
         speed_mult = config.PLAYER_DASH_BURST_START + (config.PLAYER_DASH_BURST_END - config.PLAYER_DASH_BURST_START) * prog
         self.dash_timer -= dt

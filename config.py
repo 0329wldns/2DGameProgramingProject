@@ -18,7 +18,7 @@ PIXEL_SCALE: float = 1.5                # 전 캐릭터·프롭 통일 도트 �
 PLAYER_RADIUS: float = 16.0
 PLAYER_MAX_HP: float = 100.0            # 플레이어 최대 체력
 PLAYER_MOVE_SPEED: float = 460.0        # 기본 8방향 이동 속도 (px/s)
-PLAYER_MAX_AMMO: int = 5                # 최대 수리검 소지 탄창 수
+PLAYER_MAX_AMMO: int = 3                # 최대 수리검 소지 탄창 수
 
 # 플레이어 스프라이트 애니메이션 타이밍
 PLAYER_IDLE_ANIM_FPS: float = 6.0       # 대기 애니메이션 FPS
@@ -86,7 +86,9 @@ CHASER_ATTACK_DAMAGE: float = 15.0      # 근접 타격 피해량
 # ==========================================
 # 5. 불릿타임 설정
 # ==========================================
-BULLET_TIME_SCALE: float = 0.05          # 돌진 중 전역 시간 감속 배율 (10% 속도, 돌진 종료 시 즉시 복귀)
+BULLET_TIME_SCALE: float = 0.05          # 기본 불릿타임 감속 배율
+BULLET_TIME_FAST_SCALE: float = 0.65     # 돌진 초반 급발진 구간 시간 배율 (65% -> 초고속 관통)
+BULLET_TIME_DEEP_SCALE: float = 0.05     # 돌진 후반 슬로우 관성 구간 배율 (5% -> 투척 여유)
 
 # ==========================================
 # 6. 타격감·잔상·시네마틱 연출 설정
@@ -98,9 +100,9 @@ CAMERA_KICK_STRENGTH: float = 16.0      # 돌진 방향 카메라 킥 반동 강
 CAMERA_KICK_DURATION: float = 0.14      # 카메라 킥 복귀 지속 시간 (초)
 
 # 캐릭터 스프라이트 잔상
-AFTERIMAGE_LIFETIME: float = 0.16       # 일섬 잔상 지속 시간 (scaled 초)
-AFTERIMAGE_SPAWN_INTERVAL: float = 0.015 # 일섬 잔상 생성 간격 (scaled 초)
-AFTERIMAGE_MAX_ALPHA: float = 0.55      # 일섬 잔상 초기 투명도 (0.0~1.0)
+AFTERIMAGE_LIFETIME: float = 0.20       # 일섬 잔상 지속 시간 (scaled 초)
+AFTERIMAGE_SPAWN_INTERVAL: float = 0.008 # 일섬 잔상 생성 간격 (초반 급발진 구간 촘촘한 잔상)
+AFTERIMAGE_MAX_ALPHA: float = 0.65      # 일섬 잔상 초기 투명도 (0.0~1.0)
 
 # 참격선 & 스파크 VFX
 SLASH_CUT_LENGTH: float = 260.0         # 일섬 참격선 길이 (px)
