@@ -16,7 +16,7 @@ PIXEL_SCALE: float = 1.5                # 전 캐릭터·프롭 통일 도트 �
 # 2. 플레이어(Player) 기동 및 애니메이션 설정
 # ==========================================
 PLAYER_RADIUS: float = 16.0
-PLAYER_MAX_HP: float = 100.0            # 플레이어 최대 체력
+PLAYER_MAX_HP: float = 1.0              # 플레이어 최대 체력 (1피격 즉사)
 PLAYER_MOVE_SPEED: float = 460.0        # 기본 8방향 이동 속도 (px/s)
 PLAYER_MAX_AMMO: int = 3                # 최대 수리검 소지 탄창 수
 

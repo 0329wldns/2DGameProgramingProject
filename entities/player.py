@@ -39,6 +39,7 @@ class Player:
         # 플레이어 체력 및 피격 파라미터
         self.max_hp: float = config.PLAYER_MAX_HP
         self.hp: float = self.max_hp
+        self.is_dead: bool = False
         self.damage_flash_timer: float = 0.0
 
         # 플레이어 FSM 상태
@@ -571,14 +572,18 @@ class Player:
 
     def take_damage(self, amount: float) -> None:
         """
-        플레이어 피격 데미지 처리.
-        - 주의(기획 규칙): 구르기(STATE_ROLL) 상태라도 I-Frame(무적)이 없으므로 회피 불가, 그대로 피해를 입음!
-        - 순간 카메라 진동 및 피격 섬광 활성화
+        플레이어 피격 데미지 처리 (1피격 즉사 규칙).
+        - 주의(기획 규칙): 구르기(STATE_ROLL) 상태라도 I-Frame(무적)이 없으므로 회피 불가, 그대로 사망!
+        - 단, 일섬 관통 돌진(STATE_DASH) 중에는 관통 무적을 보장하여 억울한 스침 피격 방지.
         """
+        if self.is_dead or self.state == STATE_DASH:
+            return
         self.hp = max(0.0, self.hp - amount)
+        if self.hp <= 0.0:
+            self.is_dead = True
         self.damage_flash_timer = 0.15
         sound_manager.play_sfx('sfx_player_hit')
-        game_framework.start_screen_shake(8.0, 0.12)
+        game_framework.start_screen_shake(12.0, 0.18)
 
     def update(self, scaled_dt: float, unscaled_dt: float) -> None:
         """프레임 업데이트 (FSM 상태별 처리 및 쿨다운/잔상 차감)"""
