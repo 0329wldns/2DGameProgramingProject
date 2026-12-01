@@ -4,9 +4,11 @@ play_scene.py
 """
 
 from typing import Any
+import json
 import math
+import os
 import pico2d
-from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1
+from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1, SDLK_RETURN, SDLK_SPACE, SDLK_r
 import game_framework
 import game_world
 import sound_manager
@@ -19,11 +21,27 @@ from ui.cursor import Cursor
 from ui.trajectory import TrajectoryGuide
 import config
 
+_STAGES_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'stages.json')
+_ENEMY_CLASSES: dict[str, type[Enemy]] = {
+    'Shielder': Shielder,
+    'Sniper': Sniper,
+    'Chaser': Chaser,
+}
+
 player: Player | None = None
 cursor: Cursor | None = None
 trajectory_guide: TrajectoryGuide | None = None
 obstacles: list[Obstacle] = []
 enemies: list[Enemy] = []
+_stages_data: list[dict[str, Any]] = []
+current_stage_index: int = 0
+stage_state: str = 'PLAYING'
+_stage_banner_timer: float = 0.0
+_stage_transition_timer: float = 0.0
+_font_hud: Any = None
+_font_banner: Any = None
+_font_sub: Any = None
+_fonts_loaded: bool = False
 _dash_exit_timer: float = 0.0
 _dash_exit_theta: float = 0.08
 _dash_exit_elapsed: float = 0.0
@@ -34,15 +52,62 @@ _was_dashing: bool = False
 _prev_dash_timer: float = 0.0
 
 
-def init() -> None:
-    """씬 초기화: 리소스 로드 및 초기 월드 세팅"""
-    global player, cursor, trajectory_guide, obstacles, enemies
+def _load_stages_data() -> list[dict[str, Any]]:
+    """data/stages.json에서 전체 스테이지 목록을 로드합니다."""
+    global _stages_data
+    if not _stages_data and os.path.isfile(_STAGES_PATH):
+        with open(_STAGES_PATH, 'r', encoding='utf-8') as f:
+            payload = json.load(f)
+        _stages_data = list(payload.get('stages', []))
+    return _stages_data
+
+
+def _ensure_fonts() -> None:
+    """스테이지 HUD 및 배너용 시스템 폰트를 지연 로드합니다."""
+    global _font_hud, _font_banner, _font_sub, _fonts_loaded
+    if _fonts_loaded:
+        return
+    _fonts_loaded = True
+    font_path = 'C:/Windows/Fonts/malgunbd.ttf'
+    if not os.path.isfile(font_path):
+        return
+    try:
+        _font_hud = pico2d.load_font(font_path, 22)
+        _font_banner = pico2d.load_font(font_path, 52)
+        _font_sub = pico2d.load_font(font_path, 24)
+    except Exception:
+        _font_hud = _font_banner = _font_sub = None
+
+
+def init(stage_index: int | None = None) -> None:
+    """씬 초기화: 리소스 로드 및 현재 스테이지(stages.json) 엔티티 배치"""
+    global player, cursor, trajectory_guide, current_stage_index, stage_state
+    global _stage_banner_timer, _stage_transition_timer
+    global _dash_exit_timer, _dash_visual_time, _was_dashing, _prev_dash_timer
+
     game_world.clear()
     obstacles.clear()
     enemies.clear()
     game_framework.set_time_scale(1.0)
     sound_manager.init()
     image_manager.init()
+    _ensure_fonts()
+
+    stages = _load_stages_data()
+    if stage_index is not None:
+        current_stage_index = max(0, min(stage_index, max(0, len(stages) - 1)))
+    elif stages:
+        current_stage_index = max(0, min(current_stage_index, len(stages) - 1))
+    else:
+        current_stage_index = 0
+
+    stage_state = 'PLAYING'
+    _stage_banner_timer = 1.6
+    _stage_transition_timer = 0.0
+    _dash_exit_timer = 0.0
+    _dash_visual_time = 0.0
+    _was_dashing = False
+    _prev_dash_timer = 0.0
 
     # 시스템 기본 커서를 숨기고 인게임 크로스헤어로 대체
     pico2d.hide_cursor()
@@ -54,54 +119,33 @@ def init() -> None:
     # 수리검 투척 및 반사 궤적 가이드 생성
     trajectory_guide = TrajectoryGuide(max_bounces=config.SHURIKEN_MAX_BOUNCE)
 
-    # 플레이어 생성 (화면 좌측 중앙 부근 스폰)
-    player = Player(x=300.0, y=540.0)
+    stage_cfg = stages[current_stage_index] if stages else {}
+    spawn_pos = stage_cfg.get('player_spawn', [300.0, 540.0])
+    player = Player(x=float(spawn_pos[0]), y=float(spawn_pos[1]))
     game_world.add_object(player, game_world.LAYER_PLAYER)
 
-    # 엔티티 스폰 헬퍼
-    def spawn_obstacle(x: float, y: float, w: float, h: float) -> Obstacle:
-        obs = Obstacle(x=x, y=y, width=w, height=h)
+    for p_cfg in stage_cfg.get('pillars', []):
+        obs = Obstacle(
+            x=float(p_cfg['x']),
+            y=float(p_cfg['y']),
+            width=float(p_cfg['width']),
+            height=float(p_cfg['height']),
+        )
         obstacles.append(obs)
         game_world.add_object(obs, game_world.LAYER_OBSTACLE)
-        return obs
 
-    def spawn_shielder(x: float, y: float, dir_x: float = -1.0, dir_y: float = 0.0) -> Shielder:
-        s = Shielder(x=x, y=y, dir_x=dir_x, dir_y=dir_y, target=player)
-        enemies.append(s)
-        game_world.add_object(s, game_world.LAYER_ENEMY)
-        return s
-
-    def spawn_sniper(x: float, y: float, dir_x: float = -1.0, dir_y: float = 0.0) -> Sniper:
-        s = Sniper(x=x, y=y, dir_x=dir_x, dir_y=dir_y, target=player)
-        enemies.append(s)
-        game_world.add_object(s, game_world.LAYER_ENEMY)
-        return s
-
-    def spawn_chaser(x: float, y: float, dir_x: float = -1.0, dir_y: float = 0.0) -> Chaser:
-        c = Chaser(x=x, y=y, dir_x=dir_x, dir_y=dir_y, target=player)
-        enemies.append(c)
-        game_world.add_object(c, game_world.LAYER_ENEMY)
-        return c
-
-    # 1. 전술적 반사용 기둥(장애물) 배치 (1:1 도트 비율 일치)
-    # - 중앙 엄폐 기둥: 직사 사선을 차단하여 상하 외벽 반사를 유도하고 저격 레이저를 엄폐
-    spawn_obstacle(x=720.0, y=540.0, w=114.0, h=238.0)
-    # - 상단 전술 반사 기둥: 천장 및 상단 외벽 도탄 궤적으로 배후 침투 유도
-    spawn_obstacle(x=1260.0, y=800.0, w=180.0, h=80.0)
-    # - 하단 전술 반사 기둥: 바닥 및 하단 외벽 도탄 궤적으로 배후 침투 유도
-    spawn_obstacle(x=1260.0, y=280.0, w=180.0, h=80.0)
-
-    # 2. 적 3종(추격병·방패병·저격병) 전술 포메이션 배치
-    # [전위 기동대] 고속 돌격 추격병(Chaser) 2기: 플레이어에게 고속 접근 및 불릿타임 시동 징검다리 (HP 50)
-    spawn_chaser(x=920.0, y=700.0, dir_x=-1.0, dir_y=0.0)
-    spawn_chaser(x=920.0, y=380.0, dir_x=-1.0, dir_y=0.0)
-
-    # [중앙 방어선] 전위 탱커 방패병(Shielder): 저격병 앞 사선을 가로막으며 가드 (HP 140)
-    spawn_shielder(x=1160.0, y=540.0, dir_x=-1.0, dir_y=0.0)
-
-    # [후방 지원대] 후방 화력 저격병(Sniper) 2기: 붉은 조준 레이저 충전 사격 (HP 60)
-    spawn_sniper(x=1600.0, y=750.0, dir_x=-1.0, dir_y=0.0)
-    spawn_sniper(x=1600.0, y=330.0, dir_x=-1.0, dir_y=0.0)
+    for e_cfg in stage_cfg.get('enemies', []):
+        enemy_cls = _ENEMY_CLASSES.get(e_cfg.get('type', ''), Chaser)
+        d = e_cfg.get('dir', [-1.0, 0.0])
+        enemy = enemy_cls(
+            x=float(e_cfg['x']),
+            y=float(e_cfg['y']),
+            dir_x=float(d[0]),
+            dir_y=float(d[1]),
+            target=player,
+        )
+        enemies.append(enemy)
+        game_world.add_object(enemy, game_world.LAYER_ENEMY)
 
 
 def finish() -> None:
@@ -117,12 +161,12 @@ def finish() -> None:
     trajectory_guide = None
 
 
-def restart() -> None:
-    """F1 키 입력 시 씬을 완전히 초기 상태로 리셋합니다."""
+def restart(stage_index: int | None = None) -> None:
+    """현재 스테이지(또는 지정 스테이지)를 초기 상태로 리셋합니다."""
     finish()
     game_framework.set_time_scale(1.0)
     game_framework.reset_visual_effects()
-    init()
+    init(stage_index)
 
 
 def pause() -> None:
@@ -136,7 +180,7 @@ def resume() -> None:
 
 
 def handle_events() -> None:
-    """사용자 입력 이벤트 처리 (ESC 종료, F11 전체화면, F1 리셋, F2 궤적 표시 토글 및 플레이어 입력 전달)"""
+    """사용자 입력 이벤트 처리 (ESC 종료, F11 전체화면, F1 리셋, 클리어/게임오버 재시작 및 플레이어 입력 전달)"""
     global player, cursor
     events = pico2d.get_events()
     for event in events:
@@ -152,12 +196,22 @@ def handle_events() -> None:
                 game_framework.toggle_fullscreen()
                 continue
             elif event.key == SDLK_F1:
-                restart()
+                restart(current_stage_index)
+                continue
+            elif stage_state == 'GAME_OVER' and event.key in (SDLK_SPACE, SDLK_RETURN, SDLK_r):
+                restart(current_stage_index)
+                continue
+            elif stage_state == 'ALL_CLEAR' and event.key in (SDLK_SPACE, SDLK_RETURN, SDLK_r):
+                restart(0)
                 continue
 
         # 커서 위치 갱신
         if cursor:
             cursor.handle_event(event)
+
+        # 게임 오버/올 클리어 상태에서는 전투 입력 차단
+        if stage_state in ('GAME_OVER', 'ALL_CLEAR'):
+            continue
 
         # 시스템 단에서 가로채지 않은 모든 이벤트(WASD, SPACE, 마우스 등)는 플레이어에게 전달
         if player:
@@ -165,8 +219,19 @@ def handle_events() -> None:
 
 
 def update(scaled_dt: float, unscaled_dt: float) -> None:
-    """월드 엔티티 상태 갱신 및 충돌 처리"""
-    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign, _dash_streak_phase, _dash_visual_time, _was_dashing, _prev_dash_timer
+    """월드 엔티티 상태 갱신, 충돌 처리 및 스테이지 진행 상태 판정"""
+    global _dash_exit_timer, _dash_exit_theta, _dash_exit_elapsed, _dash_exit_dir_sign
+    global _dash_streak_phase, _dash_visual_time, _was_dashing, _prev_dash_timer
+    global stage_state, _stage_banner_timer, _stage_transition_timer
+
+    if _stage_banner_timer > 0.0:
+        _stage_banner_timer = max(0.0, _stage_banner_timer - unscaled_dt)
+
+    if stage_state == 'STAGE_CLEAR':
+        _stage_transition_timer -= unscaled_dt
+        if _stage_transition_timer <= 0.0:
+            restart(current_stage_index + 1)
+            return
     if player is not None and player.state == STATE_DASH:
         # 새 돌진 진입 또는 연쇄 재돌진(dash_timer 리셋)마다 가속 연출 타이머를 확실히 초기화
         if (not _was_dashing) or (player.dash_timer > _prev_dash_timer + 1e-5):
@@ -296,6 +361,20 @@ def update(scaled_dt: float, unscaled_dt: float) -> None:
                 if p_dist < obj.radius + player.radius:
                     player.take_damage(obj.damage)
                     obj.destroy()
+
+    # 4. 스테이지 클리어 및 게임 오버 판정
+    if stage_state == 'PLAYING':
+        if player is not None and player.hp <= 0.0:
+            stage_state = 'GAME_OVER'
+            game_framework.set_time_scale(1.0)
+        elif enemies and all(getattr(e, 'is_dead', False) or getattr(e, 'hp', 0.0) <= 0.0 for e in enemies):
+            game_framework.set_time_scale(1.0)
+            stages = _load_stages_data()
+            if current_stage_index + 1 < len(stages):
+                stage_state = 'STAGE_CLEAR'
+                _stage_transition_timer = 1.6
+            else:
+                stage_state = 'ALL_CLEAR'
 
 
 def _draw_player_hud(p: Player) -> None:
@@ -467,6 +546,57 @@ def _shift_world_objects(dx: int, dy: int) -> None:
                     img[1] += dy
 
 
+def _draw_stage_ui() -> None:
+    """상단 중앙 스테이지 진행도 및 스테이지 시작/클리어/게임오버 배너 렌더링"""
+    stages = _load_stages_data()
+    total = max(1, len(stages))
+    stage_num = current_stage_index + 1
+    stage_name = stages[current_stage_index].get('name', f'STAGE {stage_num}') if stages else f'STAGE {stage_num}'
+    alive_count = sum(1 for e in enemies if not getattr(e, 'is_dead', False) and getattr(e, 'hp', 0.0) > 0.0)
+
+    cx = config.CANVAS_WIDTH // 2
+    top_y = config.CANVAS_HEIGHT - 34
+
+    # 상단 중앙 스테이지 정보 바
+    pico2d.draw_rectangle(cx - 190, top_y - 18, cx + 190, top_y + 18, r=14, g=16, b=26, filled=True)
+    pico2d.draw_rectangle(cx - 190, top_y - 18, cx + 190, top_y + 18, r=0, g=220, b=245, filled=False)
+    if _font_hud is not None:
+        _font_hud.draw(cx - 165, top_y, f'STAGE {stage_num} / {total}   |   남은 적 {alive_count}', (225, 250, 255))
+
+    cy = config.CANVAS_HEIGHT // 2
+    if stage_state == 'PLAYING' and _stage_banner_timer > 0.0:
+        pico2d.draw_rectangle(cx - 320, cy + 210, cx + 320, cy + 290, r=12, g=14, b=22, filled=True)
+        pico2d.draw_rectangle(cx - 320, cy + 210, cx + 320, cy + 290, r=0, g=235, b=255, filled=False)
+        if _font_sub is not None:
+            _font_sub.draw(cx - 220, cy + 250, stage_name, (180, 250, 255))
+        return
+
+    if stage_state == 'STAGE_CLEAR':
+        pico2d.draw_rectangle(0, cy - 95, config.CANVAS_WIDTH, cy + 95, r=10, g=14, b=22, filled=True)
+        pico2d.draw_line(0, cy + 95, config.CANVAS_WIDTH, cy + 95, r=0, g=240, b=255)
+        pico2d.draw_line(0, cy - 95, config.CANVAS_WIDTH, cy - 95, r=0, g=240, b=255)
+        if _font_banner is not None:
+            _font_banner.draw(cx - 185, cy + 22, 'STAGE CLEAR', (120, 250, 255))
+        if _font_sub is not None:
+            _font_sub.draw(cx - 140, cy - 42, '다음 스테이지로 이동...', (220, 235, 245))
+    elif stage_state == 'GAME_OVER':
+        pico2d.draw_rectangle(0, cy - 110, config.CANVAS_WIDTH, cy + 110, r=20, g=8, b=14, filled=True)
+        pico2d.draw_line(0, cy + 110, config.CANVAS_WIDTH, cy + 110, r=245, g=65, b=85)
+        pico2d.draw_line(0, cy - 110, config.CANVAS_WIDTH, cy - 110, r=245, g=65, b=85)
+        if _font_banner is not None:
+            _font_banner.draw(cx - 170, cy + 26, 'GAME OVER', (255, 90, 110))
+        if _font_sub is not None:
+            _font_sub.draw(cx - 210, cy - 44, 'SPACE / R / F1 : 현재 스테이지 재도전', (245, 225, 230))
+    elif stage_state == 'ALL_CLEAR':
+        pico2d.draw_rectangle(0, cy - 115, config.CANVAS_WIDTH, cy + 115, r=10, g=18, b=26, filled=True)
+        pico2d.draw_line(0, cy + 115, config.CANVAS_WIDTH, cy + 115, r=80, g=255, b=230)
+        pico2d.draw_line(0, cy - 115, config.CANVAS_WIDTH, cy - 115, r=80, g=255, b=230)
+        if _font_banner is not None:
+            _font_banner.draw(cx - 175, cy + 28, 'ALL CLEAR!', (120, 255, 235))
+        if _font_sub is not None:
+            _font_sub.draw(cx - 255, cy - 44, '모든 스테이지 정복 완료! (SPACE / R : 처음부터)', (230, 250, 255))
+
+
 def draw() -> None:
     """씬 렌더링"""
     ox, oy = game_framework.get_camera_offset()
@@ -492,6 +622,9 @@ def draw() -> None:
     # 3. 불릿타임 & 일섬 돌진 시 림버스풍 사선 시네마틱 오버레이 렌더링 (종료 직후 스피드라인 퇴장 포함)
     if player and (getattr(player, 'state', None) in (STATE_BULLET_TIME, STATE_DASH) or _dash_exit_timer > 0.0):
         _draw_cinematic_overlay(player)
+
+    # 4. 스테이지 진행도 및 클리어/게임오버 배너 렌더링
+    _draw_stage_ui()
 
     pico2d.update_canvas()
 
