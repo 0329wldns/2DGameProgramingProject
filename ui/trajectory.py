@@ -194,16 +194,12 @@ class TrajectoryGuide:
 
         path_points = self.calculate_path(spawn_x, spawn_y, dir_x, dir_y, obstacles)
 
-        # 궤적 점선 및 반사 포인트 마커 렌더링 (1차 사선은 밝은 백청록, 도탄 후는 시안색으로 계층화)
-        for i in range(len(path_points) - 1):
-            p1 = path_points[i]
-            p2 = path_points[i + 1]
-            if i == 0:
-                self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1], color=(0, 235, 255), core_color=(225, 255, 255), thick=True)
-            else:
-                self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1], color=(0, 175, 225), core_color=(80, 240, 255), thick=False)
+        # 1차 직선 조준 궤적만 렌더링 (반사 후 궤적은 비표시)
+        if len(path_points) >= 2:
+            p1 = path_points[0]
+            p2 = path_points[1]
+            self.draw_dashed_segment(p1[0], p1[1], p2[0], p2[1], color=(0, 235, 255), core_color=(225, 255, 255), thick=True)
 
-            # 반사 지점에 시안 다이아몬드 앵커 표시
             hit_x, hit_y = int(p2[0]), int(p2[1])
             rm = 5
             pico2d.draw_line(hit_x, hit_y + rm, hit_x + rm, hit_y, r=120, g=250, b=255)

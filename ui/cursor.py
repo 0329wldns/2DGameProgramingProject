@@ -30,21 +30,24 @@ class Cursor:
         pass
 
     def draw(self) -> None:
-        """형광 네온 테마의 정밀 십자선(Crosshair) 렌더링"""
+        """어두운 석판 배경 위에서도 선명하게 보이는 고대비 백청록 십자선(Crosshair) 렌더링"""
         ix, iy = int(self.x), int(self.y)
-        gap = int(self.gap)
+        gap = 6
         size = int(self.size)
 
-        # 1. 중심 점 (Center Dot)
-        pico2d.draw_rectangle(ix - 1, iy - 1, ix + 1, iy + 1)
+        # 1. 중심 점 (외곽 어두운 테두리 + 순백 코어)
+        pico2d.draw_rectangle(ix - 2, iy - 2, ix + 2, iy + 2, r=14, g=14, b=22, filled=True)
+        pico2d.draw_rectangle(ix - 1, iy - 1, ix + 1, iy + 1, r=255, g=255, b=255, filled=True)
 
-        # 2. 상하좌우 십자선 (Crosshair Lines)
-        # 좌측 선
-        pico2d.draw_line(ix - gap - size, iy, ix - gap, iy)
-        # 우측 선
-        pico2d.draw_line(ix + gap, iy, ix + gap + size, iy)
-        # 하단 선
-        pico2d.draw_line(ix, iy - gap - size, ix, iy - gap)
-        # 상단 선
-        pico2d.draw_line(ix, iy + gap, ix, iy + gap + size)
+        # 2. 상하좌우 고대비 십자선 (시안 발광 + 중심 백색 라인)
+        for off in (-1, 1):
+            pico2d.draw_line(ix - gap - size, iy + off, ix - gap, iy + off, r=0, g=230, b=255)
+            pico2d.draw_line(ix + gap, iy + off, ix + gap + size, iy + off, r=0, g=230, b=255)
+            pico2d.draw_line(ix + off, iy - gap - size, ix + off, iy - gap, r=0, g=230, b=255)
+            pico2d.draw_line(ix + off, iy + gap, ix + off, iy + gap + size, r=0, g=230, b=255)
+
+        pico2d.draw_line(ix - gap - size, iy, ix - gap, iy, r=230, g=255, b=255)
+        pico2d.draw_line(ix + gap, iy, ix + gap + size, iy, r=230, g=255, b=255)
+        pico2d.draw_line(ix, iy - gap - size, ix, iy - gap, r=230, g=255, b=255)
+        pico2d.draw_line(ix, iy + gap, ix, iy + gap + size, r=230, g=255, b=255)
 

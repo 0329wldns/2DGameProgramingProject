@@ -6,7 +6,7 @@ play_scene.py
 from typing import Any
 import math
 import pico2d
-from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1, SDLK_F2
+from sdl2 import SDL_QUIT, SDL_KEYDOWN, SDLK_ESCAPE, SDLK_F11, SDLK_F1
 import game_framework
 import game_world
 import sound_manager
@@ -24,7 +24,6 @@ cursor: Cursor | None = None
 trajectory_guide: TrajectoryGuide | None = None
 obstacles: list[Obstacle] = []
 enemies: list[Enemy] = []
-show_trajectory: bool = False
 _dash_exit_timer: float = 0.0
 _dash_exit_theta: float = 0.08
 _dash_exit_elapsed: float = 0.0
@@ -138,7 +137,7 @@ def resume() -> None:
 
 def handle_events() -> None:
     """사용자 입력 이벤트 처리 (ESC 종료, F11 전체화면, F1 리셋, F2 궤적 표시 토글 및 플레이어 입력 전달)"""
-    global player, cursor, show_trajectory
+    global player, cursor
     events = pico2d.get_events()
     for event in events:
         if event.type == SDL_QUIT:
@@ -154,9 +153,6 @@ def handle_events() -> None:
                 continue
             elif event.key == SDLK_F1:
                 restart()
-                continue
-            elif event.key == SDLK_F2:
-                show_trajectory = not show_trajectory
                 continue
 
         # 커서 위치 갱신
@@ -480,10 +476,10 @@ def draw() -> None:
     if bg is not None:
         bg.draw(config.CANVAS_WIDTH // 2 + ox, config.CANVAS_HEIGHT // 2 + oy, config.CANVAS_WIDTH + 120, config.CANVAS_HEIGHT + 120)
 
-    # 1~2. 궤적 가이드 및 게임 월드 객체 렌더링 (카메라 오프셋 적용 후 즉시 원복)
+    # 1~2. 1차 조준선(항상 ON) 및 게임 월드 객체 렌더링 (카메라 오프셋 적용 후 즉시 원복)
     _shift_world_objects(ox, oy)
     try:
-        if show_trajectory and trajectory_guide and player:
+        if trajectory_guide and player:
             trajectory_guide.render(player, obstacles)
         game_world.render()
     finally:
